@@ -1,8 +1,10 @@
 pub mod enemy;
+mod player;
 mod projectile;
 mod state;
 mod weapon;
 
+use player::Player;
 use weapon::Weapon;
 
 use enemy::{Enemy, EnemyField};
@@ -10,6 +12,8 @@ use macroquad::prelude::Vec2;
 
 pub use projectile::Projectile;
 pub use state::{FrameInput, Screen};
+
+pub const PLAYER_RADIUS: f32 = 13.0;
 
 #[derive(Debug, Default)]
 pub struct Game {
@@ -19,11 +23,16 @@ pub struct Game {
     defeated: u32,
     projectiles: Vec<Projectile>,
     weapon: Weapon,
+    player: Player,
 }
 
 impl Game {
     pub fn screen(&self) -> Screen {
         self.screen
+    }
+
+    pub fn player_position(&self) -> Vec2 {
+        self.player.position
     }
 
     pub fn elapsed(&self) -> f32 {
@@ -43,13 +52,7 @@ impl Game {
     }
 
     /// Returns false when the player exits from the menu.
-    pub fn update(
-        &mut self,
-        input: FrameInput,
-        delta_time: f32,
-        arena_size: Vec2,
-        player_position: Vec2,
-    ) -> bool {
+    pub fn update(&mut self, input: FrameInput, delta_time: f32, arena_size: Vec2) -> bool {
         match self.screen {
             Screen::Menu if input.enter => {
                 self.elapsed = 0.0;
@@ -57,12 +60,15 @@ impl Game {
                 self.defeated = 0;
                 self.projectiles.clear();
                 self.weapon = Weapon::default();
+                self.player.position = arena_size * 0.5;
                 self.screen = Screen::Playing;
             }
             Screen::Menu if input.escape => return false,
             Screen::Playing if input.escape => self.screen = Screen::Paused,
             Screen::Playing => {
                 self.elapsed += delta_time;
+                self.player.move_in(input.movement, delta_time, arena_size);
+                let player_position = self.player.position;
                 self.enemies.update(delta_time, arena_size, player_position);
                 self.projectiles.retain_mut(|shot| {
                     let (keep, defeated) = shot.update(delta_time, arena_size, &mut self.enemies);
@@ -91,21 +97,54 @@ mod tests {
 
     fn tick(game: &mut Game, input: FrameInput, seconds: f32) -> bool {
         let size = Vec2::new(800.0, 600.0);
-        game.update(input, seconds, size, size / 2.0)
+        game.update(input, seconds, size)
     }
 
     const ENTER: FrameInput = FrameInput {
         enter: true,
         escape: false,
+        movement: Vec2::ZERO,
     };
     const ESCAPE: FrameInput = FrameInput {
         enter: false,
         escape: true,
+        movement: Vec2::ZERO,
     };
     const NO_INPUT: FrameInput = FrameInput {
         enter: false,
         escape: false,
+        movement: Vec2::ZERO,
     };
+
+    #[test]
+    fn movement_normalizes_diagonals_and_clamps_to_arena() {
+        let mut game = Game::default();
+        tick(&mut game, ENTER, 0.0);
+        let center = game.player_position();
+        let diagonal = || FrameInput {
+            movement: Vec2::ONE,
+            ..NO_INPUT
+        };
+
+        tick(&mut game, diagonal(), 0.5);
+        assert!((game.player_position().distance(center) - 110.0).abs() < 0.001);
+        tick(&mut game, diagonal(), 4.0);
+        assert_eq!(game.player_position(), Vec2::new(787.0, 587.0));
+
+        tick(&mut game, ESCAPE, 0.0);
+        tick(
+            &mut game,
+            FrameInput {
+                movement: -Vec2::ONE,
+                ..NO_INPUT
+            },
+            1.0,
+        );
+        assert_eq!(game.player_position(), Vec2::new(787.0, 587.0));
+        tick(&mut game, ENTER, 0.0);
+        tick(&mut game, ENTER, 0.0);
+        assert_eq!(game.player_position(), center);
+    }
 
     #[test]
     fn timer_advances_only_during_play() {
