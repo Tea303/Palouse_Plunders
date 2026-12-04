@@ -66,6 +66,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn projectile_applies_configured_weapon_damage_and_removes_enemy_on_overkill() {
+        use crate::game::enemy::EnemyField;
+
+        let arena = Vec2::new(800.0, 600.0);
+        let spawn_target = arena * 0.5;
+        let mut enemies = EnemyField::default();
+        enemies.update(1.5, arena, spawn_target);
+        let origin = enemies.active()[0].position() + Vec2::new(30.0, 0.0);
+        let mut weapon = Weapon {
+            damage: 2,
+            ..Weapon::default()
+        };
+
+        let mut first = weapon.auto_fire(origin, enemies.active()).unwrap();
+        assert_eq!(first.update(0.125, arena, &mut enemies), (false, false));
+        assert_eq!(enemies.active()[0].health().fraction(), 1.0 / 3.0);
+
+        weapon.tick(0.25);
+        let mut second = weapon.auto_fire(origin, enemies.active()).unwrap();
+        assert_eq!(second.update(0.125, arena, &mut enemies), (false, true));
+        assert!(enemies.active().is_empty());
+    }
+
+    #[test]
     fn chooses_nearest_enemy_in_range() {
         let weapon = Weapon::default();
         let far = Vec2::new(321.0, 0.0);

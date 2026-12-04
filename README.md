@@ -29,7 +29,9 @@ through the shared trait. The center marker is temporary: the chase update
 accepts the current player position each frame, ready for the player module.
 
 The starter weapon automatically fires at the nearest enemy within 320 pixels.
-It can fire once every quarter second. Shots deal one damage and disappear after hitting an enemy,
+It can fire once every quarter second. A hit subtracts the damage stored on the
+projectile, which comes from the weapon when it fires. The starter weapon deals
+one damage per shot. Shots disappear after hitting an enemy,
 leaving the arena, or traveling for two seconds. A damaged enemy shows a health bar. Crawlers take
 three hits and jackrabbits take two. When an enemy runs out of health, it
 disappears and the **Defeated** counter increases.
