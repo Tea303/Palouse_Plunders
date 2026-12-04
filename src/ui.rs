@@ -1,4 +1,4 @@
-use crate::game::{Game, Screen, enemy::EnemyKind};
+use crate::game::{Game, Projectile, Screen, enemy::EnemyKind};
 use macroquad::prelude::*;
 
 pub fn draw(game: &Game, player_position: Vec2) {
@@ -33,6 +33,9 @@ pub fn draw(game: &Game, player_position: Vec2) {
                     draw_rectangle(x, y, width * health, 3.0, LIME);
                 }
             }
+            for shot in game.projectiles() {
+                draw_circle(shot.position.x, shot.position.y, Projectile::RADIUS, YELLOW);
+            }
             draw_circle_lines(player_position.x, player_position.y, 13.0, 3.0, SKYBLUE);
             let timer = format!("Survived: {:.1}s", game.elapsed());
             draw_text(&timer, 20.0, 32.0, 24.0, WHITE);
@@ -43,7 +46,7 @@ pub fn draw(game: &Game, player_position: Vec2) {
             );
             draw_text(&count, 20.0, 56.0, 20.0, WHITE);
             centered(
-                "Space: Test Hit   |   Esc: Pause",
+                "Aim: Mouse   |   Space: Test Shot   |   Esc: Pause",
                 screen_height() - 18.0,
                 20,
                 LIGHTGRAY,
