@@ -153,30 +153,6 @@ impl EnemyField {
         &self.active
     }
 
-    /// Returns true if the hit defeated an enemy.
-    pub fn hit_nearest_visible(&mut self, origin: Vec2, arena_size: Vec2, damage: u16) -> bool {
-        let target = self
-            .active
-            .iter()
-            .enumerate()
-            .filter(|(_, enemy)| {
-                let pos = enemy.position();
-                pos.cmpge(Vec2::ZERO).all() && pos.cmple(arena_size).all()
-            })
-            .min_by(|(_, a), (_, b)| {
-                origin
-                    .distance_squared(a.position())
-                    .total_cmp(&origin.distance_squared(b.position()))
-            })
-            .map(|(_, enemy)| enemy.position());
-        target.is_some_and(|position| {
-            matches!(
-                self.hit_projectile(position, 0.0, damage),
-                ProjectileImpact::Hit { defeated: true }
-            )
-        })
-    }
-
     /// Applies a non-piercing hit to the closest overlapping enemy at a
     /// projectile's current position. A projectile system should discard the
     /// projectile on Hit and keep it on Miss.
@@ -316,31 +292,6 @@ mod tests {
         assert_eq!(field.active()[0].position(), vec2(11.0, 300.0));
         field.update(0.5, size, size / 2.0);
         assert_eq!(field.active().len(), 2);
-    }
-
-    #[test]
-    fn hit_targets_the_closest_visible_enemy_and_removes_it_at_zero() {
-        let mut field = EnemyField {
-            active: vec![
-                Box::new(Crawler::new(vec2(-1.0, 0.0))),
-                Box::new(Crawler::new(vec2(80.0, 0.0))),
-                Box::new(Jackrabbit::new(vec2(20.0, 0.0))),
-            ],
-            ..EnemyField::default()
-        };
-        let size = vec2(100.0, 100.0);
-        assert!(!field.hit_nearest_visible(Vec2::ZERO, size, 1));
-        assert_eq!(field.active().len(), 3);
-        assert_eq!(field.active()[2].health().fraction(), 0.5);
-
-        assert!(field.hit_nearest_visible(Vec2::ZERO, size, 1));
-        assert_eq!(field.active().len(), 2);
-        assert_eq!(field.active()[0].health().fraction(), 1.0);
-        assert_eq!(field.active()[1].health().fraction(), 1.0);
-
-        assert!(field.hit_nearest_visible(Vec2::ZERO, size, u16::MAX));
-        assert_eq!(field.active().len(), 1);
-        assert!(!field.hit_nearest_visible(Vec2::ZERO, size, 1));
     }
 
     #[test]

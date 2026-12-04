@@ -1,9 +1,11 @@
 pub mod enemy;
+mod projectile;
 mod state;
 
 use enemy::{Enemy, EnemyField};
 use macroquad::prelude::Vec2;
 
+pub use projectile::Projectile;
 pub use state::{FrameInput, Screen};
 
 #[derive(Debug, Default)]
@@ -12,6 +14,7 @@ pub struct Game {
     elapsed: f32,
     enemies: EnemyField,
     defeated: u32,
+    projectiles: Vec<Projectile>,
 }
 
 impl Game {
@@ -25,6 +28,10 @@ impl Game {
 
     pub fn enemies(&self) -> &[Box<dyn Enemy>] {
         self.enemies.active()
+    }
+
+    pub fn projectiles(&self) -> &[Projectile] {
+        &self.projectiles
     }
 
     pub fn defeated(&self) -> u32 {
@@ -44,6 +51,7 @@ impl Game {
                 self.elapsed = 0.0;
                 self.enemies = EnemyField::default();
                 self.defeated = 0;
+                self.projectiles.clear();
                 self.screen = Screen::Playing;
             }
             Screen::Menu if input.escape => return false,
@@ -51,12 +59,16 @@ impl Game {
             Screen::Playing => {
                 self.elapsed += delta_time;
                 self.enemies.update(delta_time, arena_size, player_position);
-                if input.test_hit
-                    && self
-                        .enemies
-                        .hit_nearest_visible(player_position, arena_size, 1)
+                self.projectiles.retain_mut(|shot| {
+                    let (keep, defeated) = shot.update(delta_time, arena_size, &mut self.enemies);
+                    self.defeated += u32::from(defeated);
+                    keep
+                });
+                if let Some(shot) = input
+                    .fire_at
+                    .and_then(|aim| Projectile::new(player_position, aim))
                 {
-                    self.defeated += 1;
+                    self.projectiles.push(shot);
                 }
             }
             Screen::Paused if input.escape => self.screen = Screen::Playing,
@@ -79,17 +91,17 @@ mod tests {
     const ENTER: FrameInput = FrameInput {
         enter: true,
         escape: false,
-        test_hit: false,
+        fire_at: None,
     };
     const ESCAPE: FrameInput = FrameInput {
         enter: false,
         escape: true,
-        test_hit: false,
+        fire_at: None,
     };
     const NO_INPUT: FrameInput = FrameInput {
         enter: false,
         escape: false,
-        test_hit: false,
+        fire_at: None,
     };
 
     #[test]
@@ -161,31 +173,48 @@ mod tests {
     }
 
     #[test]
-    fn test_hits_count_defeats_only_while_playing_and_reset_for_new_runs() {
+    fn shot_travels_hits_once_and_is_removed_on_impact() {
         let mut game = Game::default();
-        let hit = || FrameInput {
-            enter: false,
-            escape: false,
-            test_hit: true,
-        };
         tick(&mut game, ENTER, 0.0);
         tick(&mut game, NO_INPUT, 1.5);
-        assert_eq!(game.enemies().len(), 1);
-        tick(&mut game, hit(), 0.0);
-        tick(&mut game, hit(), 0.0);
-        assert_eq!(game.defeated(), 0);
+        for hits in 1..=3 {
+            let target = game.enemies()[0].position();
+            tick(
+                &mut game,
+                FrameInput {
+                    fire_at: Some(target),
+                    ..NO_INPUT
+                },
+                0.0,
+            );
+            assert_eq!(game.projectiles().len(), 1);
+            tick(&mut game, NO_INPUT, 1.0);
+            assert!(game.projectiles().is_empty());
+            assert_eq!(game.defeated(), u32::from(hits == 3));
+        }
+    }
 
+    #[test]
+    fn pausing_freezes_shots_and_starting_over_clears_them() {
+        let mut game = Game::default();
+        tick(&mut game, ENTER, 0.0);
+        tick(
+            &mut game,
+            FrameInput {
+                fire_at: Some(Vec2::new(700.0, 300.0)),
+                ..NO_INPUT
+            },
+            0.0,
+        );
+        let initial = game.projectiles()[0].position;
+        tick(&mut game, NO_INPUT, 0.25);
+        let moved = game.projectiles()[0].position;
+        assert!(moved.x > initial.x);
         tick(&mut game, ESCAPE, 0.0);
-        tick(&mut game, hit(), 0.0);
-        assert_eq!(game.enemies().len(), 1);
-        tick(&mut game, ESCAPE, 0.0);
-        tick(&mut game, hit(), 0.0);
-        assert!(game.enemies().is_empty());
-        assert_eq!(game.defeated(), 1);
-
-        tick(&mut game, ESCAPE, 0.0);
+        tick(&mut game, NO_INPUT, 3.0);
+        assert_eq!(game.projectiles()[0].position, moved);
         tick(&mut game, ENTER, 0.0);
         tick(&mut game, ENTER, 0.0);
-        assert_eq!(game.defeated(), 0);
+        assert!(game.projectiles().is_empty());
     }
 }

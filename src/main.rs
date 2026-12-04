@@ -9,10 +9,11 @@ async fn main() {
     let mut game = Game::default();
 
     loop {
+        let (mouse_x, mouse_y) = mouse_position();
         let input = FrameInput {
             enter: is_key_pressed(KeyCode::Enter),
             escape: is_key_pressed(KeyCode::Escape),
-            test_hit: is_key_pressed(KeyCode::Space),
+            fire_at: is_key_pressed(KeyCode::Space).then_some(vec2(mouse_x, mouse_y)),
         };
         let arena_size = vec2(screen_width(), screen_height());
         // Use the player's position here once the player module is integrated.

@@ -1,3 +1,5 @@
+use macroquad::prelude::Vec2;
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     #[default]
@@ -9,5 +11,5 @@ pub enum Screen {
 pub struct FrameInput {
     pub enter: bool,
     pub escape: bool,
-    pub test_hit: bool,
+    pub fire_at: Option<Vec2>,
 }
