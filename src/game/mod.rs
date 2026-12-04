@@ -70,9 +70,9 @@ impl Game {
                     keep
                 });
                 self.weapon.tick(delta_time);
-                if let Some(shot) = input
-                    .fire_at
-                    .and_then(|aim| self.weapon.try_fire(player_position, aim))
+                if let Some(shot) = self
+                    .weapon
+                    .auto_fire(player_position, self.enemies.active())
                 {
                     self.projectiles.push(shot);
                 }
@@ -97,17 +97,14 @@ mod tests {
     const ENTER: FrameInput = FrameInput {
         enter: true,
         escape: false,
-        fire_at: None,
     };
     const ESCAPE: FrameInput = FrameInput {
         enter: false,
         escape: true,
-        fire_at: None,
     };
     const NO_INPUT: FrameInput = FrameInput {
         enter: false,
         escape: false,
-        fire_at: None,
     };
 
     #[test]
@@ -179,45 +176,31 @@ mod tests {
     }
 
     #[test]
-    fn shot_travels_hits_once_and_is_removed_on_impact() {
+    fn automatic_shots_defeat_an_enemy_without_input() {
         let mut game = Game::default();
         tick(&mut game, ENTER, 0.0);
-        tick(&mut game, NO_INPUT, 1.5);
-        for hits in 1..=3 {
-            let target = game.enemies()[0].position();
-            tick(
-                &mut game,
-                FrameInput {
-                    fire_at: Some(target),
-                    ..NO_INPUT
-                },
-                0.0,
-            );
-            assert_eq!(game.projectiles().len(), 1);
-            tick(&mut game, NO_INPUT, 1.0);
-            assert!(game.projectiles().is_empty());
-            assert_eq!(game.defeated(), u32::from(hits == 3));
+        tick(&mut game, NO_INPUT, 1.0);
+        assert_eq!(game.enemies().len(), 1);
+        assert!(game.projectiles().is_empty()); // First enemy is still out of range.
+
+        for _ in 0..80 {
+            tick(&mut game, NO_INPUT, 0.0625);
         }
+        assert!(game.defeated() > 0);
     }
 
     #[test]
     fn pausing_freezes_shots_and_starting_over_clears_them() {
         let mut game = Game::default();
         tick(&mut game, ENTER, 0.0);
-        tick(
-            &mut game,
-            FrameInput {
-                fire_at: Some(Vec2::new(700.0, 300.0)),
-                ..NO_INPUT
-            },
-            0.0,
-        );
+        tick(&mut game, NO_INPUT, 3.0);
         let initial = game.projectiles()[0].position;
-        tick(&mut game, NO_INPUT, 0.25);
+        tick(&mut game, NO_INPUT, 0.125);
         let moved = game.projectiles()[0].position;
-        assert!(moved.x > initial.x);
+        assert_ne!(moved, initial);
         tick(&mut game, ESCAPE, 0.0);
         tick(&mut game, NO_INPUT, 3.0);
+        assert_eq!(game.projectiles().len(), 1);
         assert_eq!(game.projectiles()[0].position, moved);
         tick(&mut game, ENTER, 0.0);
         tick(&mut game, ENTER, 0.0);
