@@ -1,6 +1,9 @@
 pub mod enemy;
 mod projectile;
 mod state;
+mod weapon;
+
+use weapon::Weapon;
 
 use enemy::{Enemy, EnemyField};
 use macroquad::prelude::Vec2;
@@ -15,6 +18,7 @@ pub struct Game {
     enemies: EnemyField,
     defeated: u32,
     projectiles: Vec<Projectile>,
+    weapon: Weapon,
 }
 
 impl Game {
@@ -52,6 +56,7 @@ impl Game {
                 self.enemies = EnemyField::default();
                 self.defeated = 0;
                 self.projectiles.clear();
+                self.weapon = Weapon::default();
                 self.screen = Screen::Playing;
             }
             Screen::Menu if input.escape => return false,
@@ -64,9 +69,10 @@ impl Game {
                     self.defeated += u32::from(defeated);
                     keep
                 });
+                self.weapon.tick(delta_time);
                 if let Some(shot) = input
                     .fire_at
-                    .and_then(|aim| Projectile::new(player_position, aim))
+                    .and_then(|aim| self.weapon.try_fire(player_position, aim))
                 {
                     self.projectiles.push(shot);
                 }
