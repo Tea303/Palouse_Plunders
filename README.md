@@ -28,8 +28,8 @@ logic. The game owns them as `Box<dyn Enemy>` values and calls their behavior
 through the shared trait. The center marker is temporary: the chase update
 accepts the current player position each frame, ready for the player module.
 
-Aim with the mouse and press **Space** to fire a test shot while weapons are
-in development. Shots deal one damage and disappear after hitting an enemy,
+Aim with the mouse and press **Space** to fire the starter weapon. It can fire
+once every quarter second. Shots deal one damage and disappear after hitting an enemy,
 leaving the arena, or traveling for two seconds. A damaged enemy shows a health bar. Crawlers take
 three hits and jackrabbits take two. When an enemy runs out of health, it
 disappears and the **Defeated** counter increases.
