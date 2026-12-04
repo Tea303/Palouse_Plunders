@@ -1,4 +1,4 @@
-use crate::game::{Game, Projectile, Screen, enemy::EnemyKind};
+use crate::game::{enemy::EnemyKind, Game, Projectile, Screen};
 use macroquad::prelude::*;
 
 pub fn draw(game: &Game, player_position: Vec2) {
@@ -46,7 +46,7 @@ pub fn draw(game: &Game, player_position: Vec2) {
             );
             draw_text(&count, 20.0, 56.0, 20.0, WHITE);
             centered(
-                "Aim: Mouse   |   Space: Test Shot   |   Esc: Pause",
+                "Auto-fire enabled   |   Esc: Pause",
                 screen_height() - 18.0,
                 20,
                 LIGHTGRAY,
