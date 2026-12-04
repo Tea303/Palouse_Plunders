@@ -19,9 +19,10 @@ Run the game-state and enemy tests with `cargo test`.
 ## Enemy demo
 
 Press **Enter** and watch for orange crawlers and faster pink jackrabbits.
-Enemies spawn outside alternating screen edges, one per second, and chase
-the blue target at the center. Pausing freezes them; starting a new run clears
-them and starts the spawn timer over. The demo caps the number of enemies at 120.
+Enemies spawn outside alternating screen edges and chase the blue target at
+the center. Spawns start one second apart. After every 10 enemies spawned, the
+interval drops to 0.75 seconds, then 0.5, then 0.25. Pausing freezes the spawner,
+and starting a new run resets the pace. At most 120 enemies can be active.
 
 `src/game/enemy.rs` defines the two enemy types and their spawn and movement
 logic. The game owns them as `Box<dyn Enemy>` values and calls their behavior

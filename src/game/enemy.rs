@@ -137,7 +137,8 @@ fn chase(position: &mut Vec2, target: Vec2, step: f32) {
     }
 }
 
-const SPAWN_INTERVAL: f32 = 1.0;
+const SPAWNS_PER_TIER: usize = 10;
+const SPAWN_INTERVALS: [f32; 4] = [1.0, 0.75, 0.5, 0.25];
 const SPAWN_PADDING: f32 = 18.0;
 const MAX_ENEMIES: usize = 120;
 
@@ -187,10 +188,15 @@ impl EnemyField {
         }
     }
 
+    fn spawn_interval(&self) -> f32 {
+        let tier = (self.spawn_count / SPAWNS_PER_TIER).min(SPAWN_INTERVALS.len() - 1);
+        SPAWN_INTERVALS[tier]
+    }
+
     pub fn update(&mut self, mut seconds: f32, arena_size: Vec2, player_position: Vec2) {
         // Split at spawn times so each new enemy moves only for the time it existed.
         while self.active.len() < MAX_ENEMIES {
-            let until_spawn = SPAWN_INTERVAL - self.spawn_clock;
+            let until_spawn = self.spawn_interval() - self.spawn_clock;
             if seconds < until_spawn {
                 self.spawn_clock += seconds;
                 self.advance_all(player_position, seconds);
@@ -203,7 +209,7 @@ impl EnemyField {
         }
 
         // Keep the normal spawn cadence once space becomes available.
-        self.spawn_clock = (self.spawn_clock + seconds) % SPAWN_INTERVAL;
+        self.spawn_clock = (self.spawn_clock + seconds) % self.spawn_interval();
         self.advance_all(player_position, seconds);
     }
 
@@ -292,6 +298,31 @@ mod tests {
         assert_eq!(field.active()[0].position(), vec2(11.0, 300.0));
         field.update(0.5, size, size / 2.0);
         assert_eq!(field.active().len(), 2);
+    }
+
+    #[test]
+    fn spawns_speed_up_in_tiers_and_reset_with_a_new_field() {
+        let size = vec2(800.0, 600.0);
+        let center = size / 2.0;
+        let mut field = EnemyField::default();
+
+        field.update(10.0, size, center);
+        assert_eq!(field.active().len(), 10);
+        field.update(0.5, size, center);
+        assert_eq!(field.active().len(), 10);
+        field.update(0.25, size, center);
+        assert_eq!(field.active().len(), 11);
+
+        field.update(11.75, size, center);
+        assert_eq!(field.active().len(), 30);
+        field.update(5.0, size, center);
+        assert_eq!(field.active().len(), 50); // The interval stays at 0.25 s.
+
+        let mut fresh = EnemyField::default();
+        fresh.update(0.75, size, center);
+        assert!(fresh.active().is_empty());
+        fresh.update(0.25, size, center);
+        assert_eq!(fresh.active().len(), 1);
     }
 
     #[test]
