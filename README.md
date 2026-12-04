@@ -1,5 +1,34 @@
-Make sure cargo and rust are installed
+# Palouse Plunders
 
-To run the game run this command from the projects root folder:
+A Rust and Macroquad top-down survival game inspired by the Palouse.
 
+Run from the project root with:
+
+```sh
 cargo run
+```
+
+- Main menu: **Enter** starts a run; **Esc** exits.
+- Playing: **Esc** pauses. The survival timer advances during play.
+- Paused: **Esc** resumes; **Enter** returns to the main menu. Starting again resets the timer.
+
+`src/main.rs` reads input and runs the frame loop. `src/game/` owns the
+screen state and survival timer. `src/ui.rs` draws the current screen.
+Run the game-state and enemy tests with `cargo test`.
+
+## Enemy demo
+
+Press **Enter** and watch for orange crawlers and faster pink jackrabbits.
+Enemies spawn outside alternating screen edges, one per second, and chase
+the blue target at the center. Pausing freezes them; starting a new run clears
+them and starts the spawn timer over. The demo caps the number of enemies at 120.
+
+`src/game/enemy.rs` defines the two enemy types and their spawn and movement
+logic. The game owns them as `Box<dyn Enemy>` values and calls their behavior
+through the shared trait. The center marker is temporary: the chase update
+accepts the current player position each frame, ready for the player module.
+
+Press **Space** to hit the closest visible enemy for one point of damage while
+weapons are in development. A damaged enemy shows a health bar. Crawlers take
+three hits and jackrabbits take two. When an enemy runs out of health, it
+disappears and the **Defeated** counter increases.
