@@ -6,6 +6,21 @@ pub enum EnemyKind {
     Jackrabbit,
 }
 
+impl EnemyKind {
+    pub fn radius(self) -> f32 {
+        match self {
+            Self::Crawler => 11.0,
+            Self::Jackrabbit => 7.0,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ProjectileImpact {
+    Miss,
+    Hit { defeated: bool },
+}
+
 #[derive(Debug)]
 pub struct Health {
     current: u16,
@@ -153,8 +168,35 @@ impl EnemyField {
                     .distance_squared(a.position())
                     .total_cmp(&origin.distance_squared(b.position()))
             })
-            .map(|(index, _)| index);
-        target.is_some_and(|index| self.damage_enemy(index, damage))
+            .map(|(_, enemy)| enemy.position());
+        target.is_some_and(|position| {
+            matches!(
+                self.hit_projectile(position, 0.0, damage),
+                ProjectileImpact::Hit { defeated: true }
+            )
+        })
+    }
+
+    /// Applies a non-piercing hit to the closest overlapping enemy at a
+    /// projectile's current position. A projectile system should discard the
+    /// projectile on Hit and keep it on Miss.
+    pub fn hit_projectile(&mut self, position: Vec2, radius: f32, damage: u16) -> ProjectileImpact {
+        let target = self
+            .active
+            .iter()
+            .enumerate()
+            .filter_map(|(index, enemy)| {
+                let distance_squared = position.distance_squared(enemy.position());
+                let reach = radius + enemy.kind().radius();
+                (distance_squared <= reach * reach).then_some((index, distance_squared))
+            })
+            .min_by(|(_, a), (_, b)| a.total_cmp(b));
+        match target {
+            Some((index, _)) => ProjectileImpact::Hit {
+                defeated: self.damage_enemy(index, damage),
+            },
+            None => ProjectileImpact::Miss,
+        }
     }
 
     /// Damages the indexed enemy and removes it if its health reaches zero.
@@ -307,5 +349,35 @@ mod tests {
         let mut field = EnemyField::default();
         field.update(300.0, size, size / 2.0);
         assert_eq!(field.active().len(), MAX_ENEMIES);
+    }
+
+    #[test]
+    fn projectile_miss_leaves_health_unchanged_and_edge_contact_hits() {
+        let mut field = EnemyField::default();
+        field.active.push(Box::new(Crawler::new(Vec2::ZERO)));
+        assert_eq!(
+            field.hit_projectile(vec2(14.0, 0.0), 2.0, 1),
+            ProjectileImpact::Miss
+        );
+        assert_eq!(field.active()[0].health().fraction(), 1.0);
+        assert_eq!(
+            field.hit_projectile(vec2(13.0, 0.0), 2.0, 1),
+            ProjectileImpact::Hit { defeated: false }
+        );
+        assert_eq!(field.active()[0].health().fraction(), 2.0 / 3.0);
+    }
+
+    #[test]
+    fn one_projectile_damages_only_the_closest_enemy_and_removes_it_on_death() {
+        let mut field = EnemyField::default();
+        field.active.push(Box::new(Crawler::new(vec2(5.0, 0.0))));
+        field.active.push(Box::new(Jackrabbit::new(Vec2::ZERO)));
+        assert_eq!(
+            field.hit_projectile(Vec2::ZERO, 2.0, 2),
+            ProjectileImpact::Hit { defeated: true }
+        );
+        assert_eq!(field.active().len(), 1);
+        assert_eq!(field.active()[0].kind(), EnemyKind::Crawler);
+        assert_eq!(field.active()[0].health().fraction(), 1.0);
     }
 }

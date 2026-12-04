@@ -18,9 +18,10 @@ pub fn draw(game: &Game, player_position: Vec2) {
         Screen::Playing => {
             for enemy in game.enemies() {
                 let pos = enemy.position();
-                let (radius, color) = match enemy.kind() {
-                    EnemyKind::Crawler => (11.0, ORANGE),
-                    EnemyKind::Jackrabbit => (7.0, PINK),
+                let radius = enemy.kind().radius();
+                let color = match enemy.kind() {
+                    EnemyKind::Crawler => ORANGE,
+                    EnemyKind::Jackrabbit => PINK,
                 };
                 draw_circle(pos.x, pos.y, radius, color);
                 let health = enemy.health().fraction();
