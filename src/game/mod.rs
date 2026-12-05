@@ -21,6 +21,7 @@ pub struct Game {
     elapsed: f32,
     enemies: EnemyField,
     defeated: u32,
+    experience: u32,
     projectiles: Vec<Projectile>,
     weapon: Weapon,
     player: Player,
@@ -64,6 +65,10 @@ impl Game {
         self.enemies.experience_gems()
     }
 
+    pub fn experience(&self) -> u32 {
+        self.experience
+    }
+
     pub fn defeated(&self) -> u32 {
         self.defeated
     }
@@ -75,6 +80,7 @@ impl Game {
                 self.elapsed = 0.0;
                 self.enemies = EnemyField::default();
                 self.defeated = 0;
+                self.experience = 0;
                 self.projectiles.clear();
                 self.weapon = Weapon::default();
                 self.player = Player::default();
@@ -99,6 +105,10 @@ impl Game {
                     self.screen = Screen::GameOver;
                     return true;
                 }
+                let collected = self
+                    .enemies
+                    .collect_experience(player_position, PLAYER_RADIUS);
+                self.experience = self.experience.saturating_add(collected);
                 self.weapon.tick(delta_time);
                 if let Some(shot) = self
                     .weapon
@@ -362,6 +372,35 @@ mod tests {
     }
 
     #[test]
+    fn walking_over_gem_collects_once_and_restart_clears_experience() {
+        let mut game = Game::default();
+        let arena = Vec2::new(800.0, 600.0);
+        tick(&mut game, ENTER, 0.0);
+        assert_eq!(game.experience(), 0);
+        game.enemies.update(2.0, arena, game.player.position);
+        let position = game.enemies.active()[0].position();
+        assert_eq!(
+            game.enemies.hit_projectile(position, 4.0, 3),
+            enemy::ProjectileImpact::Hit { defeated: true }
+        );
+        game.player.position = position;
+        tick(&mut game, ESCAPE, 0.0);
+        tick(&mut game, NO_INPUT, 1.0);
+        assert_eq!(game.experience(), 0);
+        assert_eq!(game.experience_gems().len(), 1);
+        tick(&mut game, ESCAPE, 0.0);
+        tick(&mut game, NO_INPUT, 0.0);
+        assert_eq!(game.experience(), 1);
+        assert!(game.experience_gems().is_empty());
+        tick(&mut game, NO_INPUT, 0.0);
+        assert_eq!(game.experience(), 1);
+        tick(&mut game, ESCAPE, 0.0);
+        tick(&mut game, ENTER, 0.0);
+        tick(&mut game, ENTER, 0.0);
+        assert_eq!(game.experience(), 0);
+    }
+
+    #[test]
     fn defeated_enemies_drop_gems_and_new_runs_clear_them() {
         let mut game = Game::default();
         tick(&mut game, ENTER, 0.0);
@@ -370,7 +409,10 @@ mod tests {
             tick(&mut game, NO_INPUT, 0.0625);
         }
         assert!(game.defeated() > 0);
-        assert_eq!(game.experience_gems().len(), game.defeated() as usize);
+        assert_eq!(
+            game.experience_gems().len() + game.experience() as usize,
+            game.defeated() as usize
+        );
         let gems = game.experience_gems().to_vec();
         tick(&mut game, ESCAPE, 0.0);
         tick(&mut game, NO_INPUT, 10.0);

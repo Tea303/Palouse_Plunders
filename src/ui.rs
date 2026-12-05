@@ -71,7 +71,7 @@ pub fn draw(game: &Game) {
             draw_rectangle(20.0, 88.0, 180.0 * fraction, 12.0, health_color);
             draw_rectangle_lines(20.0, 88.0, 180.0, 12.0, 1.0, WHITE);
             let dropped_xp: u32 = game.experience_gems().iter().map(|gem| gem.value).sum();
-            let gems = format!("XP on ground: {}", dropped_xp);
+            let gems = format!("XP: {}   On ground: {}", game.experience(), dropped_xp);
             draw_text(&gems, 20.0, 124.0, 20.0, WHITE);
             centered(
                 "WASD / Arrows: Move   |   Esc: Pause",

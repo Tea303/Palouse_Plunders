@@ -169,6 +169,20 @@ impl EnemyField {
         &self.experience_gems
     }
 
+    pub fn collect_experience(&mut self, position: Vec2, radius: f32) -> u32 {
+        let reach = radius + ExperienceGem::RADIUS;
+        let mut collected = 0u32;
+        self.experience_gems.retain(|gem| {
+            if position.distance_squared(gem.position) <= reach * reach {
+                collected = collected.saturating_add(gem.value);
+                false
+            } else {
+                true
+            }
+        });
+        collected
+    }
+
     pub fn overlaps_circle(&self, position: Vec2, radius: f32) -> bool {
         self.active.iter().any(|enemy| {
             let reach = radius + enemy.kind().radius();
@@ -265,6 +279,30 @@ impl EnemyField {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn experience_collection_removes_only_overlapping_gems() {
+        let mut field = EnemyField::default();
+        field.experience_gems.extend([
+            ExperienceGem {
+                position: Vec2::ZERO,
+                value: 1,
+            },
+            ExperienceGem {
+                position: vec2(18.0, 0.0),
+                value: 2,
+            },
+            ExperienceGem {
+                position: vec2(18.1, 0.0),
+                value: 1,
+            },
+        ]);
+        assert_eq!(field.collect_experience(Vec2::ZERO, 13.0), 3);
+        assert_eq!(field.experience_gems().len(), 1);
+        assert_eq!(field.collect_experience(Vec2::ZERO, 13.0), 0);
+        assert_eq!(field.collect_experience(vec2(18.1, 0.0), 13.0), 1);
+        assert!(field.experience_gems().is_empty());
+    }
 
     #[test]
     fn player_collision_handles_empty_field_and_crawler_contact() {
