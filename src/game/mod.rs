@@ -40,6 +40,14 @@ impl Game {
             .overlaps_circle(self.player.position, PLAYER_RADIUS)
     }
 
+    pub fn player_health(&self) -> u16 {
+        self.player.health()
+    }
+
+    pub fn player_max_health(&self) -> u16 {
+        Player::MAX_HEALTH
+    }
+
     pub fn elapsed(&self) -> f32 {
         self.elapsed
     }
@@ -65,6 +73,7 @@ impl Game {
                 self.defeated = 0;
                 self.projectiles.clear();
                 self.weapon = Weapon::default();
+                self.player = Player::default();
                 self.player.position = arena_size * 0.5;
                 self.screen = Screen::Playing;
             }
@@ -80,6 +89,8 @@ impl Game {
                     self.defeated += u32::from(defeated);
                     keep
                 });
+                let touching_enemy = self.player_touching_enemy();
+                self.player.update_contact(touching_enemy, delta_time);
                 self.weapon.tick(delta_time);
                 if let Some(shot) = self
                     .weapon
@@ -120,6 +131,28 @@ mod tests {
         escape: false,
         movement: Vec2::ZERO,
     };
+
+    #[test]
+    fn contact_damages_player_and_new_run_resets_health() {
+        let mut game = Game::default();
+        let arena = Vec2::new(80.0, 80.0);
+        game.update(ENTER, 0.0, arena);
+        assert_eq!(game.player_health(), game.player_max_health());
+        game.update(NO_INPUT, 2.0, arena);
+        assert!(game.player_touching_enemy());
+        assert_eq!(game.player_health(), 90);
+        game.update(ESCAPE, 0.0, arena);
+        game.update(NO_INPUT, 10.0, arena);
+        assert_eq!(game.player_health(), 90);
+        game.update(ESCAPE, 0.0, arena);
+        game.update(NO_INPUT, 0.0, arena);
+        assert_eq!(game.player_health(), 90);
+        game.update(ESCAPE, 0.0, arena);
+        game.update(ENTER, 0.0, arena);
+        game.update(ENTER, 0.0, arena);
+        assert_eq!(game.player_health(), 100);
+        assert!(!game.player_touching_enemy());
+    }
 
     #[test]
     fn movement_normalizes_diagonals_and_clamps_to_arena() {

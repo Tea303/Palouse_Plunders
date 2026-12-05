@@ -1,16 +1,82 @@
 use macroquad::prelude::Vec2;
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct Player {
     pub(super) position: Vec2,
+    health: u16,
+    damage_cooldown: f32,
+}
+
+impl Default for Player {
+    fn default() -> Self {
+        Self {
+            position: Vec2::ZERO,
+            health: Self::MAX_HEALTH,
+            damage_cooldown: 0.0,
+        }
+    }
 }
 
 impl Player {
     const SPEED: f32 = 220.0;
+    pub(super) const MAX_HEALTH: u16 = 100;
+    const CONTACT_DAMAGE: u16 = 10;
+    const DAMAGE_INTERVAL: f32 = 1.0;
+
+    pub(super) fn health(&self) -> u16 {
+        self.health
+    }
+
+    pub(super) fn update_contact(&mut self, touching_enemy: bool, seconds: f32) {
+        self.damage_cooldown = (self.damage_cooldown - seconds).max(0.0);
+        if touching_enemy && self.damage_cooldown == 0.0 && self.health > 0 {
+            self.health = self.health.saturating_sub(Self::CONTACT_DAMAGE);
+            self.damage_cooldown = Self::DAMAGE_INTERVAL;
+        }
+    }
 
     pub(super) fn move_in(&mut self, direction: Vec2, seconds: f32, arena: Vec2) {
         let step = direction.normalize_or_zero() * Self::SPEED * seconds;
         let inset = (arena * 0.5).min(Vec2::splat(super::PLAYER_RADIUS));
         self.position = (self.position + step).clamp(inset, arena - inset);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn contact_damage_respects_cooldown() {
+        let mut player = Player::default();
+        assert_eq!(player.health(), 100);
+        player.update_contact(false, 2.0);
+        assert_eq!(player.health(), 100);
+        player.update_contact(true, 0.0);
+        assert_eq!(player.health(), 90);
+        player.update_contact(true, 0.5);
+        assert_eq!(player.health(), 90);
+        player.update_contact(true, 0.5);
+        assert_eq!(player.health(), 80);
+    }
+
+    #[test]
+    fn cooldown_expires_while_away_from_enemies() {
+        let mut player = Player::default();
+        player.update_contact(true, 0.0);
+        player.update_contact(false, 1.0);
+        assert_eq!(player.health(), 90);
+        player.update_contact(true, 0.0);
+        assert_eq!(player.health(), 80);
+    }
+
+    #[test]
+    fn damage_saturates_at_zero() {
+        let mut player = Player::default();
+        player.health = 5;
+        player.update_contact(true, 0.0);
+        assert_eq!(player.health(), 0);
+        player.update_contact(true, 1.0);
+        assert_eq!(player.health(), 0);
     }
 }

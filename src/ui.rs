@@ -51,6 +51,8 @@ pub fn draw(game: &Game) {
                 game.defeated()
             );
             draw_text(&count, 20.0, 56.0, 20.0, WHITE);
+            let hp = format!("HP: {}/{}", game.player_health(), game.player_max_health());
+            draw_text(&hp, 20.0, 80.0, 20.0, WHITE);
             centered(
                 "WASD / Arrows: Move   |   Esc: Pause",
                 screen_height() - 18.0,
