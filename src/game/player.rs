@@ -4,6 +4,7 @@ use macroquad::prelude::Vec2;
 pub(super) struct Player {
     pub(super) position: Vec2,
     health: u16,
+    speed: f32,
     damage_cooldown: f32,
 }
 
@@ -12,6 +13,7 @@ impl Default for Player {
         Self {
             position: Vec2::ZERO,
             health: Self::MAX_HEALTH,
+            speed: Self::SPEED,
             damage_cooldown: 0.0,
         }
     }
@@ -35,8 +37,12 @@ impl Player {
         }
     }
 
+    pub(super) fn upgrade_speed(&mut self) {
+        self.speed = (self.speed * 1.1).min(1000.0);
+    }
+
     pub(super) fn move_in(&mut self, direction: Vec2, seconds: f32, arena: Vec2) {
-        let step = direction.normalize_or_zero() * Self::SPEED * seconds;
+        let step = direction.normalize_or_zero() * self.speed * seconds;
         let inset = (arena * 0.5).min(Vec2::splat(super::PLAYER_RADIUS));
         self.position = (self.position + step).clamp(inset, arena - inset);
     }
@@ -45,6 +51,18 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speed_upgrades_stack_and_default_resets_speed() {
+        let mut player = Player::default();
+        player.upgrade_speed();
+        player.upgrade_speed();
+        assert!((player.speed - 266.2).abs() < 0.001);
+        player.position = Vec2::splat(100.0);
+        player.move_in(Vec2::X, 1.0, Vec2::splat(1000.0));
+        assert!((player.position.x - 366.2).abs() < 0.001);
+        assert_eq!(Player::default().speed, 220.0);
+    }
 
     #[test]
     fn contact_damage_respects_cooldown() {

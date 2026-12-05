@@ -102,6 +102,15 @@ pub fn draw(game: &Game) {
                 LIGHTGRAY,
             );
         }
+        Screen::UpgradeSelection => {
+            centered("LEVEL UP!", center_y - 100.0, 44, YELLOW);
+            let remaining = format!("Choose an upgrade ({} remaining)", game.pending_upgrades());
+            centered(&remaining, center_y - 55.0, 24, WHITE);
+            centered("1: Attack damage +1", center_y, 26, WHITE);
+            centered("2: Attack interval -20%", center_y + 40.0, 26, WHITE);
+            centered("3: Movement speed +10%", center_y + 80.0, 26, WHITE);
+            centered("Press 1, 2 or 3", center_y + 130.0, 20, LIGHTGRAY);
+        }
         Screen::GameOver => {
             centered("Game Over", center_y - 70.0, 48, RED);
             let timer = format!("Survived: {:.1}s", game.elapsed());

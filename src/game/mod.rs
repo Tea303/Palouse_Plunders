@@ -11,7 +11,7 @@ use enemy::{Enemy, EnemyField};
 use macroquad::prelude::Vec2;
 
 pub use projectile::Projectile;
-pub use state::{FrameInput, Screen};
+pub use state::{FrameInput, Screen, Upgrade};
 
 pub const PLAYER_RADIUS: f32 = 13.0;
 
@@ -22,6 +22,7 @@ pub struct Game {
     enemies: EnemyField,
     defeated: u32,
     experience: u32,
+    pending_upgrades: u32,
     projectiles: Vec<Projectile>,
     weapon: Weapon,
     player: Player,
@@ -79,6 +80,38 @@ impl Game {
         (level, remaining, level * 5)
     }
 
+    pub fn pending_upgrades(&self) -> u32 {
+        self.pending_upgrades
+    }
+
+    fn gain_experience(&mut self, collected: u32) {
+        if collected == 0 {
+            return;
+        }
+        let previous_level = self.level_progress().0;
+        self.experience = self.experience.saturating_add(collected);
+        let gained_levels = self.level_progress().0 - previous_level;
+        if gained_levels > 0 {
+            self.pending_upgrades += gained_levels;
+            self.screen = Screen::UpgradeSelection;
+        }
+    }
+
+    fn choose_upgrade(&mut self, upgrade: Upgrade) {
+        if self.pending_upgrades == 0 {
+            return;
+        }
+        match upgrade {
+            Upgrade::Damage => self.weapon.upgrade_damage(),
+            Upgrade::AttackSpeed => self.weapon.upgrade_attack_speed(),
+            Upgrade::MovementSpeed => self.player.upgrade_speed(),
+        }
+        self.pending_upgrades -= 1;
+        if self.pending_upgrades == 0 {
+            self.screen = Screen::Playing;
+        }
+    }
+
     pub fn defeated(&self) -> u32 {
         self.defeated
     }
@@ -91,6 +124,7 @@ impl Game {
                 self.enemies = EnemyField::default();
                 self.defeated = 0;
                 self.experience = 0;
+                self.pending_upgrades = 0;
                 self.projectiles.clear();
                 self.weapon = Weapon::default();
                 self.player = Player::default();
@@ -118,13 +152,21 @@ impl Game {
                 let collected = self
                     .enemies
                     .collect_experience(player_position, PLAYER_RADIUS);
-                self.experience = self.experience.saturating_add(collected);
+                self.gain_experience(collected);
+                if self.screen == Screen::UpgradeSelection {
+                    return true;
+                }
                 self.weapon.tick(delta_time);
                 if let Some(shot) = self
                     .weapon
                     .auto_fire(player_position, self.enemies.active())
                 {
                     self.projectiles.push(shot);
+                }
+            }
+            Screen::UpgradeSelection => {
+                if let Some(upgrade) = input.upgrade {
+                    self.choose_upgrade(upgrade);
                 }
             }
             Screen::Paused if input.escape => self.screen = Screen::Playing,
@@ -146,20 +188,102 @@ mod tests {
     }
 
     const ENTER: FrameInput = FrameInput {
+        upgrade: None,
         enter: true,
         escape: false,
         movement: Vec2::ZERO,
     };
     const ESCAPE: FrameInput = FrameInput {
+        upgrade: None,
         enter: false,
         escape: true,
         movement: Vec2::ZERO,
     };
     const NO_INPUT: FrameInput = FrameInput {
+        upgrade: None,
         enter: false,
         escape: false,
         movement: Vec2::ZERO,
     };
+
+    fn choose(game: &mut Game, upgrade: Upgrade) {
+        tick(
+            game,
+            FrameInput {
+                upgrade: Some(upgrade),
+                ..NO_INPUT
+            },
+            0.0,
+        );
+    }
+
+    #[test]
+    fn upgrade_selection_freezes_gameplay_and_resumes_after_choice() {
+        let mut game = Game::default();
+        tick(&mut game, ENTER, 0.0);
+        tick(&mut game, NO_INPUT, 1.5);
+        game.gain_experience(5);
+        assert_eq!(game.screen(), Screen::UpgradeSelection);
+        assert_eq!(game.pending_upgrades(), 1);
+        let elapsed = game.elapsed();
+        let position = game.player_position();
+        let enemy_position = game.enemies()[0].position();
+        tick(
+            &mut game,
+            FrameInput {
+                movement: Vec2::X,
+                ..NO_INPUT
+            },
+            10.0,
+        );
+        assert_eq!(game.elapsed(), elapsed);
+        assert_eq!(game.player_position(), position);
+        assert_eq!(game.enemies()[0].position(), enemy_position);
+        choose(&mut game, Upgrade::MovementSpeed);
+        assert_eq!(game.pending_upgrades(), 0);
+        assert_eq!(game.screen(), Screen::Playing);
+        assert_eq!(game.elapsed(), elapsed);
+        tick(
+            &mut game,
+            FrameInput {
+                movement: Vec2::X,
+                ..NO_INPUT
+            },
+            0.5,
+        );
+        assert!((game.player_position().x - position.x - 121.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn multiple_levels_queue_choices_and_new_run_resets_upgrades() {
+        let mut game = Game::default();
+        tick(&mut game, ENTER, 0.0);
+        game.gain_experience(15);
+        assert_eq!(game.pending_upgrades(), 2);
+        choose(&mut game, Upgrade::Damage);
+        assert_eq!(game.screen(), Screen::UpgradeSelection);
+        assert_eq!(game.pending_upgrades(), 1);
+        choose(&mut game, Upgrade::AttackSpeed);
+        assert_eq!(game.screen(), Screen::Playing);
+        assert_eq!(game.pending_upgrades(), 0);
+        game.gain_experience(15);
+        choose(&mut game, Upgrade::MovementSpeed);
+        tick(&mut game, ESCAPE, 0.0);
+        tick(&mut game, ENTER, 0.0);
+        tick(&mut game, ENTER, 0.0);
+        assert_eq!(game.level_progress(), (1, 0, 5));
+        assert_eq!(game.pending_upgrades(), 0);
+        let center = game.player_position();
+        tick(
+            &mut game,
+            FrameInput {
+                movement: Vec2::X,
+                ..NO_INPUT
+            },
+            0.5,
+        );
+        assert!((game.player_position().x - center.x - 110.0).abs() < 0.001);
+    }
 
     fn finish_run(game: &mut Game) {
         let arena = Vec2::new(80.0, 80.0);
@@ -414,6 +538,8 @@ mod tests {
         tick(&mut game, NO_INPUT, 0.0);
         assert_eq!(game.experience(), 5);
         assert_eq!(game.level_progress(), (2, 0, 10));
+        assert_eq!(game.screen(), Screen::UpgradeSelection);
+        choose(&mut game, Upgrade::Damage);
         tick(&mut game, ESCAPE, 0.0);
         tick(&mut game, ENTER, 0.0);
         tick(&mut game, ENTER, 0.0);
@@ -475,6 +601,9 @@ mod tests {
             game.experience_gems().len() + game.experience() as usize,
             game.defeated() as usize
         );
+        while game.screen() == Screen::UpgradeSelection {
+            choose(&mut game, Upgrade::Damage);
+        }
         let gems = game.experience_gems().to_vec();
         tick(&mut game, ESCAPE, 0.0);
         tick(&mut game, NO_INPUT, 10.0);

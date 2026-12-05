@@ -7,9 +7,18 @@ pub enum Screen {
     Playing,
     Paused,
     GameOver,
+    UpgradeSelection,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Upgrade {
+    Damage,
+    AttackSpeed,
+    MovementSpeed,
 }
 
 pub struct FrameInput {
+    pub upgrade: Option<Upgrade>,
     pub enter: bool,
     pub escape: bool,
     pub movement: Vec2,

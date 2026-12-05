@@ -1,7 +1,7 @@
 mod game;
 mod ui;
 
-use game::{FrameInput, Game};
+use game::{FrameInput, Game, Upgrade};
 use macroquad::prelude::*;
 
 #[macroquad::main("Palouse Plunders")]
@@ -10,6 +10,15 @@ async fn main() {
 
     loop {
         let input = FrameInput {
+            upgrade: if is_key_pressed(KeyCode::Key1) {
+                Some(Upgrade::Damage)
+            } else if is_key_pressed(KeyCode::Key2) {
+                Some(Upgrade::AttackSpeed)
+            } else if is_key_pressed(KeyCode::Key3) {
+                Some(Upgrade::MovementSpeed)
+            } else {
+                None
+            },
             enter: is_key_pressed(KeyCode::Enter),
             escape: is_key_pressed(KeyCode::Escape),
             movement: vec2(
