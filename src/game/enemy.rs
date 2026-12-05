@@ -233,6 +233,18 @@ impl EnemyField {
         }
     }
 
+    pub(super) fn damage_area(&mut self, origin: Vec2, radius: f32, damage: u16) -> u32 {
+        let mut defeated = 0;
+        for index in (0..self.active.len()).rev() {
+            let enemy = &self.active[index];
+            let reach = radius + enemy.kind().radius();
+            if origin.distance_squared(enemy.position()) <= reach * reach {
+                defeated += u32::from(self.damage_enemy(index, damage));
+            }
+        }
+        defeated
+    }
+
     /// Damages the indexed enemy and removes it if its health reaches zero.
     fn damage_enemy(&mut self, index: usize, amount: u16) -> bool {
         let enemy = &mut self.active[index];

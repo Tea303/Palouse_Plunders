@@ -17,6 +17,12 @@ async fn main() {
                 Some(Upgrade::AttackSpeed)
             } else if is_key_pressed(KeyCode::Key3) {
                 Some(Upgrade::MovementSpeed)
+            } else if is_key_pressed(KeyCode::Key4) {
+                Some(Upgrade::UnlockPitchfork)
+            } else if is_key_pressed(KeyCode::Key5) {
+                Some(Upgrade::UnlockScythe)
+            } else if is_key_pressed(KeyCode::Key6) {
+                Some(Upgrade::UnlockBoomerang)
             } else {
                 None
             },

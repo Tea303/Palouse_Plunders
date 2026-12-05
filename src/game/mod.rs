@@ -1,3 +1,4 @@
+pub mod arsenal;
 mod collision;
 pub mod enemy;
 pub mod environment;
@@ -28,6 +29,7 @@ pub struct Game {
     pending_upgrades: u32,
     projectiles: Vec<Projectile>,
     weapon: Weapon,
+    arsenal: arsenal::Arsenal,
     player: Player,
 }
 
@@ -87,6 +89,10 @@ impl Game {
         self.pending_upgrades
     }
 
+    pub fn arsenal(&self) -> &arsenal::Arsenal {
+        &self.arsenal
+    }
+
     fn gain_experience(&mut self, collected: u32) {
         if collected == 0 {
             return;
@@ -105,9 +111,30 @@ impl Game {
             return;
         }
         match upgrade {
-            Upgrade::Damage => self.weapon.upgrade_damage(),
-            Upgrade::AttackSpeed => self.weapon.upgrade_attack_speed(),
+            Upgrade::Damage => {
+                self.weapon.upgrade_damage();
+                self.arsenal.upgrade_damage();
+            }
+            Upgrade::AttackSpeed => {
+                self.weapon.upgrade_attack_speed();
+                self.arsenal.upgrade_attack_speed();
+            }
             Upgrade::MovementSpeed => self.player.upgrade_speed(),
+            Upgrade::UnlockPitchfork => {
+                if !self.arsenal.unlock(arsenal::ExtraWeapon::Pitchfork) {
+                    return;
+                }
+            }
+            Upgrade::UnlockScythe => {
+                if !self.arsenal.unlock(arsenal::ExtraWeapon::Scythe) {
+                    return;
+                }
+            }
+            Upgrade::UnlockBoomerang => {
+                if !self.arsenal.unlock(arsenal::ExtraWeapon::Boomerang) {
+                    return;
+                }
+            }
         }
         self.pending_upgrades -= 1;
         if self.pending_upgrades == 0 {
@@ -141,6 +168,7 @@ impl Game {
                 self.pending_upgrades = 0;
                 self.projectiles.clear();
                 self.weapon = Weapon::default();
+                self.arsenal = arsenal::Arsenal::default();
                 self.player = Player::default();
                 self.player.position = arena_size * 0.5;
                 self.screen = Screen::Playing;
@@ -179,6 +207,9 @@ impl Game {
                 {
                     self.projectiles.push(shot);
                 }
+                self.defeated += self
+                    .arsenal
+                    .tick(delta_time, player_position, &mut self.enemies);
             }
             Screen::UpgradeSelection => {
                 if let Some(upgrade) = input.upgrade {
@@ -231,6 +262,24 @@ mod tests {
             },
             0.0,
         );
+    }
+
+    #[test]
+    fn weapons_unlock_once_and_reset_on_new_run() {
+        let mut game = Game::default();
+        tick(&mut game, ENTER, 0.0);
+        game.gain_experience(5);
+        choose(&mut game, Upgrade::UnlockPitchfork);
+        assert!(game.arsenal().is_unlocked(arsenal::ExtraWeapon::Pitchfork));
+        game.gain_experience(10);
+        choose(&mut game, Upgrade::UnlockPitchfork);
+        assert_eq!(game.pending_upgrades(), 1);
+        choose(&mut game, Upgrade::UnlockScythe);
+        assert_eq!(game.pending_upgrades(), 0);
+        tick(&mut game, ESCAPE, 0.0);
+        tick(&mut game, ENTER, 0.0);
+        tick(&mut game, ENTER, 0.0);
+        assert_eq!(game.arsenal().names(), "Slingshot");
     }
 
     #[test]

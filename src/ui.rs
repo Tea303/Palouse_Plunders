@@ -189,6 +189,16 @@ pub fn draw(game: &Game, world: &WorldMap) {
             for shot in game.projectiles() {
                 draw_circle(shot.position.x, shot.position.y, Projectile::RADIUS, YELLOW);
             }
+            if let Some((from, to)) = game.arsenal().pitchfork_effect() {
+                draw_line(from.x, from.y, to.x, to.y, 4.0, WHITE);
+                draw_circle(to.x, to.y, 5.0, GOLD);
+            }
+            if let Some(center) = game.arsenal().scythe_effect() {
+                draw_circle_lines(center.x, center.y, 90.0, 4.0, LIME);
+            }
+            if let Some(pos) = game.arsenal().boomerang_position() {
+                draw_poly(pos.x, pos.y, 3, 8.0, game.elapsed() * 720.0, ORANGE);
+            }
             let player = game.player_position();
             let player_color = if game.player_touching_enemy() {
                 RED
@@ -233,6 +243,8 @@ pub fn draw(game: &Game, world: &WorldMap) {
                 dropped_xp
             );
             draw_text(&gems, 20.0, 164.0, 20.0, WHITE);
+            let weapons = format!("Weapons: {}", game.arsenal().names());
+            draw_text(&weapons, 20.0, 188.0, 18.0, WHITE);
             centered(
                 "WASD / Arrows: Move   |   Esc: Pause",
                 screen_height() - 18.0,
@@ -252,13 +264,33 @@ pub fn draw(game: &Game, world: &WorldMap) {
             );
         }
         Screen::UpgradeSelection => {
-            centered("LEVEL UP!", center_y - 100.0, 44, YELLOW);
+            use crate::game::arsenal::ExtraWeapon;
+            centered("LEVEL UP!", center_y - 150.0, 40, YELLOW);
             let remaining = format!("Choose an upgrade ({} remaining)", game.pending_upgrades());
-            centered(&remaining, center_y - 55.0, 24, WHITE);
-            centered("1: Attack damage +1", center_y, 26, WHITE);
-            centered("2: Attack interval -20%", center_y + 40.0, 26, WHITE);
-            centered("3: Movement speed +10%", center_y + 80.0, 26, WHITE);
-            centered("Press 1, 2 or 3", center_y + 130.0, 20, LIGHTGRAY);
+            centered(&remaining, center_y - 113.0, 22, WHITE);
+            centered("1: Attack damage +1", center_y - 72.0, 24, WHITE);
+            centered("2: Attack interval -20%", center_y - 40.0, 24, WHITE);
+            centered("3: Movement speed +10%", center_y - 8.0, 24, WHITE);
+            for (index, weapon, name) in [
+                (4, ExtraWeapon::Pitchfork, "Pitchfork"),
+                (5, ExtraWeapon::Scythe, "Scythe"),
+                (6, ExtraWeapon::Boomerang, "Boomerang"),
+            ] {
+                let owned = game.arsenal().is_unlocked(weapon);
+                let option = format!(
+                    "{}: {}{}",
+                    index,
+                    name,
+                    if owned { " (owned)" } else { " (unlock)" }
+                );
+                centered(
+                    &option,
+                    center_y + 24.0 + (index - 4) as f32 * 32.0,
+                    24,
+                    if owned { GRAY } else { WHITE },
+                );
+            }
+            centered("Press 1-6 to choose", center_y + 124.0, 20, LIGHTGRAY);
         }
         Screen::GameOver => {
             centered("Game Over", center_y - 70.0, 48, RED);

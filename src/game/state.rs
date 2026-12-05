@@ -15,6 +15,9 @@ pub enum Upgrade {
     Damage,
     AttackSpeed,
     MovementSpeed,
+    UnlockPitchfork,
+    UnlockScythe,
+    UnlockBoomerang,
 }
 
 pub struct FrameInput {
