@@ -15,6 +15,16 @@ impl EnemyKind {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ExperienceGem {
+    pub position: Vec2,
+    pub value: u32,
+}
+
+impl ExperienceGem {
+    pub const RADIUS: f32 = 5.0;
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ProjectileImpact {
     Miss,
@@ -145,6 +155,7 @@ const MAX_ENEMIES: usize = 120;
 #[derive(Debug, Default)]
 pub struct EnemyField {
     active: Vec<Box<dyn Enemy>>,
+    experience_gems: Vec<ExperienceGem>,
     spawn_clock: f32,
     spawn_count: usize,
 }
@@ -152,6 +163,10 @@ pub struct EnemyField {
 impl EnemyField {
     pub fn active(&self) -> &[Box<dyn Enemy>] {
         &self.active
+    }
+
+    pub fn experience_gems(&self) -> &[ExperienceGem] {
+        &self.experience_gems
     }
 
     pub fn overlaps_circle(&self, position: Vec2, radius: f32) -> bool {
@@ -188,7 +203,10 @@ impl EnemyField {
         let enemy = &mut self.active[index];
         enemy.take_damage(amount);
         if enemy.health().is_dead() {
+            let position = enemy.position();
             self.active.remove(index);
+            self.experience_gems
+                .push(ExperienceGem { position, value: 1 });
             true
         } else {
             false
@@ -360,6 +378,45 @@ mod tests {
         let mut field = EnemyField::default();
         field.update(300.0, size, size / 2.0);
         assert_eq!(field.active().len(), MAX_ENEMIES);
+    }
+
+    #[test]
+    fn experience_drops_only_on_death_at_enemy_position() {
+        let mut field = EnemyField::default();
+        let position = vec2(40.0, 50.0);
+        field.active.push(Box::new(Crawler::new(position)));
+        assert_eq!(
+            field.hit_projectile(Vec2::ZERO, 2.0, 1),
+            ProjectileImpact::Miss
+        );
+        assert!(field.experience_gems().is_empty());
+        assert_eq!(
+            field.hit_projectile(position, 2.0, 1),
+            ProjectileImpact::Hit { defeated: false }
+        );
+        assert!(field.experience_gems().is_empty());
+        assert_eq!(
+            field.hit_projectile(position, 2.0, 2),
+            ProjectileImpact::Hit { defeated: true }
+        );
+        assert_eq!(
+            field.experience_gems(),
+            &[ExperienceGem { position, value: 1 }]
+        );
+        assert_eq!(
+            field.hit_projectile(position, 2.0, 5),
+            ProjectileImpact::Miss
+        );
+        assert_eq!(field.experience_gems().len(), 1);
+        field
+            .active
+            .push(Box::new(Jackrabbit::new(position + Vec2::X)));
+        assert_eq!(
+            field.hit_projectile(position + Vec2::X, 2.0, 2),
+            ProjectileImpact::Hit { defeated: true }
+        );
+        assert_eq!(field.experience_gems().len(), 2);
+        assert_eq!(field.experience_gems()[1].position, position + Vec2::X);
     }
 
     #[test]

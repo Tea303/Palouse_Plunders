@@ -16,6 +16,11 @@ pub fn draw(game: &Game) {
             );
         }
         Screen::Playing => {
+            for gem in game.experience_gems() {
+                let radius = crate::game::enemy::ExperienceGem::RADIUS;
+                draw_poly(gem.position.x, gem.position.y, 4, radius, 0.0, BLUE);
+                draw_poly_lines(gem.position.x, gem.position.y, 4, radius, 0.0, 1.0, SKYBLUE);
+            }
             for enemy in game.enemies() {
                 let pos = enemy.position();
                 let radius = enemy.kind().radius();
@@ -65,6 +70,9 @@ pub fn draw(game: &Game) {
             draw_rectangle(20.0, 88.0, 180.0, 12.0, DARKGRAY);
             draw_rectangle(20.0, 88.0, 180.0 * fraction, 12.0, health_color);
             draw_rectangle_lines(20.0, 88.0, 180.0, 12.0, 1.0, WHITE);
+            let dropped_xp: u32 = game.experience_gems().iter().map(|gem| gem.value).sum();
+            let gems = format!("XP on ground: {}", dropped_xp);
+            draw_text(&gems, 20.0, 124.0, 20.0, WHITE);
             centered(
                 "WASD / Arrows: Move   |   Esc: Pause",
                 screen_height() - 18.0,

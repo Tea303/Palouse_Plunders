@@ -60,6 +60,10 @@ impl Game {
         &self.projectiles
     }
 
+    pub fn experience_gems(&self) -> &[enemy::ExperienceGem] {
+        self.enemies.experience_gems()
+    }
+
     pub fn defeated(&self) -> u32 {
         self.defeated
     }
@@ -355,6 +359,25 @@ mod tests {
             tick(&mut game, NO_INPUT, 0.0625);
         }
         assert!(game.defeated() > 0);
+    }
+
+    #[test]
+    fn defeated_enemies_drop_gems_and_new_runs_clear_them() {
+        let mut game = Game::default();
+        tick(&mut game, ENTER, 0.0);
+        assert!(game.experience_gems().is_empty());
+        for _ in 0..96 {
+            tick(&mut game, NO_INPUT, 0.0625);
+        }
+        assert!(game.defeated() > 0);
+        assert_eq!(game.experience_gems().len(), game.defeated() as usize);
+        let gems = game.experience_gems().to_vec();
+        tick(&mut game, ESCAPE, 0.0);
+        tick(&mut game, NO_INPUT, 10.0);
+        assert_eq!(game.experience_gems(), gems.as_slice());
+        tick(&mut game, ENTER, 0.0);
+        tick(&mut game, ENTER, 0.0);
+        assert!(game.experience_gems().is_empty());
     }
 
     #[test]
