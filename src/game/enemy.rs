@@ -4,6 +4,9 @@ use macroquad::prelude::{Vec2, vec2};
 pub enum EnemyKind {
     Crawler,
     Jackrabbit,
+    Coyote,
+    Brute,
+    Boss,
 }
 
 impl EnemyKind {
@@ -11,6 +14,9 @@ impl EnemyKind {
         match self {
             Self::Crawler => 11.0,
             Self::Jackrabbit => 7.0,
+            Self::Coyote => 14.0,
+            Self::Brute => 20.0,
+            Self::Boss => 30.0,
         }
     }
 }
@@ -168,20 +174,140 @@ impl Enemy for Jackrabbit {
     }
 }
 
-const SPAWNS_PER_TIER: usize = 10;
-const SPAWN_INTERVALS: [f32; 4] = [1.0, 0.75, 0.5, 0.25];
+#[derive(Debug)]
+struct WaveEnemy {
+    kind: EnemyKind,
+    position: Vec2,
+    health: Health,
+    speed: f32,
+}
+
+impl WaveEnemy {
+    fn new(kind: EnemyKind, position: Vec2, health: u16, speed: f32) -> Self {
+        Self {
+            kind,
+            position,
+            health: Health::new(health),
+            speed,
+        }
+    }
+}
+
+impl Enemy for WaveEnemy {
+    fn kind(&self) -> EnemyKind {
+        self.kind
+    }
+    fn position(&self) -> Vec2 {
+        self.position
+    }
+    fn health(&self) -> &Health {
+        &self.health
+    }
+    fn take_damage(&mut self, amount: u16) {
+        self.health.take_damage(amount);
+    }
+    fn advance_with_scenery(
+        &mut self,
+        player_position: Vec2,
+        seconds: f32,
+        scenery: &[super::environment::Scenery],
+    ) {
+        self.position = super::collision::chase_with_scenery(
+            self.position,
+            player_position,
+            self.speed * seconds,
+            self.kind.radius(),
+            scenery,
+        );
+    }
+}
+
 const SPAWN_PADDING: f32 = 18.0;
 const MAX_ENEMIES: usize = 120;
+const WAVE_SECONDS: f64 = 60.0;
+pub(super) const RUN_SECONDS: f64 = 900.0;
 
-#[derive(Debug, Default)]
+fn wave_number(elapsed: f64) -> u32 {
+    ((elapsed / WAVE_SECONDS).floor() as u32 + 1).min(15)
+}
+
+fn spawn_interval(elapsed: f64) -> f64 {
+    match wave_number(elapsed) {
+        1 => 1.0,
+        2 => 0.75,
+        3..=5 => 0.5,
+        6..=10 => 0.375,
+        _ => 0.25,
+    }
+}
+
+fn regular_kind(elapsed: f64, n: usize) -> EnemyKind {
+    match wave_number(elapsed) {
+        1 => EnemyKind::Crawler,
+        2 => {
+            if n % 2 == 0 {
+                EnemyKind::Crawler
+            } else {
+                EnemyKind::Jackrabbit
+            }
+        }
+        3..=5 => [EnemyKind::Crawler, EnemyKind::Jackrabbit, EnemyKind::Coyote][n % 3],
+        6..=10 => [
+            EnemyKind::Crawler,
+            EnemyKind::Jackrabbit,
+            EnemyKind::Coyote,
+            EnemyKind::Brute,
+        ][n % 4],
+        _ => [
+            EnemyKind::Coyote,
+            EnemyKind::Jackrabbit,
+            EnemyKind::Brute,
+            EnemyKind::Coyote,
+        ][n % 4],
+    }
+}
+
+#[derive(Debug)]
 pub struct EnemyField {
     active: Vec<Box<dyn Enemy>>,
     experience_gems: Vec<ExperienceGem>,
-    spawn_clock: f32,
+    elapsed: f64,
+    next_spawn: f64,
     spawn_count: usize,
 }
 
+impl Default for EnemyField {
+    fn default() -> Self {
+        Self {
+            active: Vec::new(),
+            experience_gems: Vec::new(),
+            elapsed: 0.0,
+            next_spawn: 1.0,
+            spawn_count: 0,
+        }
+    }
+}
+
 impl EnemyField {
+    pub(super) fn elapsed(&self) -> f32 {
+        self.elapsed as f32
+    }
+
+    pub(super) fn wave(&self) -> u32 {
+        wave_number(self.elapsed)
+    }
+
+    pub(super) fn bosses_alive(&self) -> usize {
+        self.active
+            .iter()
+            .filter(|enemy| enemy.kind() == EnemyKind::Boss)
+            .count()
+    }
+
+    pub(super) fn victory_ready(&self) -> bool {
+        self.elapsed >= RUN_SECONDS && self.bosses_alive() == 0
+    }
+
     pub fn active(&self) -> &[Box<dyn Enemy>] {
         &self.active
     }
@@ -251,18 +377,17 @@ impl EnemyField {
         enemy.take_damage(amount);
         if enemy.health().is_dead() {
             let position = enemy.position();
+            let value = if enemy.kind() == EnemyKind::Boss {
+                10
+            } else {
+                1
+            };
             self.active.remove(index);
-            self.experience_gems
-                .push(ExperienceGem { position, value: 1 });
+            self.experience_gems.push(ExperienceGem { position, value });
             true
         } else {
             false
         }
-    }
-
-    fn spawn_interval(&self) -> f32 {
-        let tier = (self.spawn_count / SPAWNS_PER_TIER).min(SPAWN_INTERVALS.len() - 1);
-        SPAWN_INTERVALS[tier]
     }
 
     #[cfg(test)]
@@ -272,28 +397,31 @@ impl EnemyField {
 
     pub fn update_with_scenery(
         &mut self,
-        mut seconds: f32,
+        seconds: f32,
         arena_size: Vec2,
         player_position: Vec2,
         scenery: &[super::environment::Scenery],
     ) {
-        // Split at spawn times so each new enemy moves only for the time it existed.
-        while self.active.len() < MAX_ENEMIES {
-            let until_spawn = self.spawn_interval() - self.spawn_clock;
-            if seconds < until_spawn {
-                self.spawn_clock += seconds;
-                self.advance_all(player_position, seconds, scenery);
-                return;
+        let end = self.elapsed + f64::from(seconds.max(0.0));
+        while self.elapsed < end {
+            let boundary = ((self.elapsed / WAVE_SECONDS).floor() + 1.0) * WAVE_SECONDS;
+            let next = end.min(self.next_spawn).min(boundary);
+            self.advance_all(player_position, (next - self.elapsed) as f32, scenery);
+            self.elapsed = next;
+            if next == self.next_spawn {
+                let regular = self.active.len() - self.bosses_alive();
+                if regular < MAX_ENEMIES {
+                    self.spawn(arena_size);
+                }
+                self.next_spawn = next + spawn_interval(next);
             }
-            self.advance_all(player_position, until_spawn, scenery);
-            seconds -= until_spawn;
-            self.spawn_clock = 0.0;
-            self.spawn(arena_size);
+            if next == boundary {
+                let minute = (next / WAVE_SECONDS) as u32;
+                if matches!(minute, 5 | 10 | 15) {
+                    self.spawn_boss(arena_size, minute);
+                }
+            }
         }
-
-        // Keep the normal spawn cadence once space becomes available.
-        self.spawn_clock = (self.spawn_clock + seconds) % self.spawn_interval();
-        self.advance_all(player_position, seconds, scenery);
     }
 
     fn advance_all(
@@ -316,12 +444,31 @@ impl EnemyField {
             2 => vec2(arena_size.x + SPAWN_PADDING, arena_size.y * lane),
             _ => vec2(arena_size.x * lane, arena_size.y + SPAWN_PADDING),
         };
-        if n % 3 == 2 {
-            self.active.push(Box::new(Jackrabbit::new(position)));
-        } else {
-            self.active.push(Box::new(Crawler::new(position)));
-        }
+        let kind = regular_kind(self.elapsed, n);
+        let enemy: Box<dyn Enemy> = match kind {
+            EnemyKind::Crawler => Box::new(Crawler::new(position)),
+            EnemyKind::Jackrabbit => Box::new(Jackrabbit::new(position)),
+            EnemyKind::Coyote => Box::new(WaveEnemy::new(kind, position, 6, 130.0)),
+            EnemyKind::Brute => Box::new(WaveEnemy::new(kind, position, 14, 85.0)),
+            EnemyKind::Boss => unreachable!(),
+        };
+        self.active.push(enemy);
         self.spawn_count += 1;
+    }
+
+    fn spawn_boss(&mut self, arena_size: Vec2, minute: u32) {
+        let (position, health, speed) = match minute {
+            5 => (vec2(-40.0, arena_size.y * 0.5), 80, 75.0),
+            10 => (vec2(arena_size.x + 40.0, arena_size.y * 0.5), 160, 90.0),
+            15 => (vec2(arena_size.x * 0.5, -40.0), 300, 110.0),
+            _ => return,
+        };
+        self.active.push(Box::new(WaveEnemy::new(
+            EnemyKind::Boss,
+            position,
+            health,
+            speed,
+        )));
     }
 }
 
@@ -389,7 +536,7 @@ mod tests {
         assert_eq!(field.active().len(), 2);
         assert!(field.active()[1].position().y < 0.0);
         field.update(1.0, size, size / 2.0);
-        assert_eq!(field.active()[2].kind(), EnemyKind::Jackrabbit);
+        assert_eq!(field.active()[2].kind(), EnemyKind::Crawler);
         assert!(field.active()[2].position().x > size.x);
         field.update(1.0, size, size / 2.0);
         assert_eq!(field.active().len(), 4);
@@ -439,24 +586,32 @@ mod tests {
         let size = vec2(800.0, 600.0);
         let center = size / 2.0;
         let mut field = EnemyField::default();
-
-        field.update(10.0, size, center);
-        assert_eq!(field.active().len(), 10);
+        field.update(59.0, size, center);
+        assert_eq!(field.wave(), 1);
+        assert_eq!(field.active().len(), 59);
+        assert!(
+            field
+                .active()
+                .iter()
+                .all(|e| e.kind() == EnemyKind::Crawler)
+        );
+        field.update(1.0, size, center);
+        assert_eq!(field.wave(), 2);
+        assert_eq!(field.active().len(), 60);
+        assert_eq!(field.active()[59].kind(), EnemyKind::Jackrabbit);
         field.update(0.5, size, center);
-        assert_eq!(field.active().len(), 10);
+        assert_eq!(field.active().len(), 60);
         field.update(0.25, size, center);
-        assert_eq!(field.active().len(), 11);
-
-        field.update(11.75, size, center);
-        assert_eq!(field.active().len(), 30);
-        field.update(5.0, size, center);
-        assert_eq!(field.active().len(), 50); // The interval stays at 0.25 s.
-
+        assert_eq!(field.active().len(), 61);
+        assert_eq!(regular_kind(120.0, 2), EnemyKind::Coyote);
+        assert_eq!(regular_kind(300.0, 3), EnemyKind::Brute);
+        assert_eq!(spawn_interval(600.0), 0.25);
         let mut fresh = EnemyField::default();
         fresh.update(0.75, size, center);
         assert!(fresh.active().is_empty());
         fresh.update(0.25, size, center);
         assert_eq!(fresh.active().len(), 1);
+        assert_eq!(fresh.wave(), 1);
     }
 
     #[test]
@@ -464,7 +619,47 @@ mod tests {
         let size = vec2(800.0, 600.0);
         let mut field = EnemyField::default();
         field.update(300.0, size, size / 2.0);
-        assert_eq!(field.active().len(), MAX_ENEMIES);
+        assert_eq!(field.active().len() - field.bosses_alive(), MAX_ENEMIES);
+        assert_eq!(field.bosses_alive(), 1);
+    }
+
+    #[test]
+    fn bosses_spawn_once_at_exact_milestones() {
+        let size = vec2(800.0, 600.0);
+        let center = size * 0.5;
+        let mut field = EnemyField::default();
+        field.update(299.0, size, center);
+        assert_eq!(field.bosses_alive(), 0);
+        field.update(1.0, size, center);
+        assert_eq!(field.bosses_alive(), 1);
+        field.update(300.0, size, center);
+        assert_eq!(field.bosses_alive(), 2);
+        field.update(300.0, size, center);
+        assert_eq!(field.bosses_alive(), 3);
+        field.update(1.0, size, center);
+        assert_eq!(field.bosses_alive(), 3);
+        assert!(!field.victory_ready());
+        field.damage_area(center, 2000.0, u16::MAX);
+        assert!(field.victory_ready());
+        field.update(60.0, size, center);
+        assert_eq!(field.bosses_alive(), 0);
+    }
+
+    #[test]
+    fn bosses_have_more_health_and_drop_bonus_experience() {
+        let mut field = EnemyField::default();
+        field.spawn_boss(vec2(800.0, 600.0), 5);
+        let position = field.active()[0].position();
+        assert_eq!(
+            field.hit_projectile(position, 4.0, 3),
+            ProjectileImpact::Hit { defeated: false }
+        );
+        assert_eq!(
+            field.hit_projectile(position, 4.0, 77),
+            ProjectileImpact::Hit { defeated: true }
+        );
+        assert_eq!(field.experience_gems()[0].value, 10);
+        assert!(!field.victory_ready());
     }
 
     #[test]

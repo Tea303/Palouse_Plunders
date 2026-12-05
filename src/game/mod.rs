@@ -59,6 +59,14 @@ impl Game {
         self.elapsed
     }
 
+    pub fn wave(&self) -> u32 {
+        self.enemies.wave()
+    }
+
+    pub fn bosses_alive(&self) -> usize {
+        self.enemies.bosses_alive()
+    }
+
     pub fn enemies(&self) -> &[Box<dyn Enemy>] {
         self.enemies.active()
     }
@@ -160,7 +168,7 @@ impl Game {
         scenery: &[environment::Scenery],
     ) -> bool {
         match self.screen {
-            Screen::Menu | Screen::GameOver if input.enter => {
+            Screen::Menu | Screen::GameOver | Screen::Victory if input.enter => {
                 self.elapsed = 0.0;
                 self.enemies = EnemyField::default();
                 self.defeated = 0;
@@ -176,12 +184,12 @@ impl Game {
             Screen::Menu if input.escape => return false,
             Screen::Playing if input.escape => self.screen = Screen::Paused,
             Screen::Playing => {
-                self.elapsed += delta_time;
                 self.player
                     .move_in_with_scenery(input.movement, delta_time, arena_size, scenery);
                 let player_position = self.player.position;
                 self.enemies
                     .update_with_scenery(delta_time, arena_size, player_position, scenery);
+                self.elapsed = self.enemies.elapsed();
                 self.projectiles.retain_mut(|shot| {
                     let (keep, defeated) = shot.update(delta_time, arena_size, &mut self.enemies);
                     self.defeated += u32::from(defeated);
@@ -191,6 +199,10 @@ impl Game {
                 self.player.update_contact(touching_enemy, delta_time);
                 if self.player.health() == 0 {
                     self.screen = Screen::GameOver;
+                    return true;
+                }
+                if self.enemies.victory_ready() {
+                    self.screen = Screen::Victory;
                     return true;
                 }
                 let collected = self
@@ -210,6 +222,9 @@ impl Game {
                 self.defeated += self
                     .arsenal
                     .tick(delta_time, player_position, &mut self.enemies);
+                if self.enemies.victory_ready() {
+                    self.screen = Screen::Victory;
+                }
             }
             Screen::UpgradeSelection => {
                 if let Some(upgrade) = input.upgrade {
@@ -218,7 +233,7 @@ impl Game {
             }
             Screen::Paused if input.escape => self.screen = Screen::Playing,
             Screen::Paused if input.enter => self.screen = Screen::Menu,
-            Screen::GameOver if input.escape => self.screen = Screen::Menu,
+            Screen::GameOver | Screen::Victory if input.escape => self.screen = Screen::Menu,
             _ => {}
         }
         true
@@ -262,6 +277,32 @@ mod tests {
             },
             0.0,
         );
+    }
+
+    #[test]
+    fn victory_requires_fifteen_minutes_and_defeating_all_bosses() {
+        let mut game = Game::default();
+        let arena = Vec2::new(800.0, 600.0);
+        game.update(ENTER, 0.0, arena);
+        game.enemies.update(899.0, arena, arena * 0.5);
+        game.enemies.damage_area(arena * 0.5, 2000.0, u16::MAX);
+        game.enemies.collect_experience(arena * 0.5, 2000.0);
+        game.update(NO_INPUT, 0.0, arena);
+        assert_eq!(game.screen(), Screen::Playing);
+        game.enemies.update(1.0, arena, arena * 0.5);
+        game.update(NO_INPUT, 0.0, arena);
+        assert_eq!(game.screen(), Screen::Playing);
+        assert_eq!(game.bosses_alive(), 1);
+        game.enemies.damage_area(arena * 0.5, 2000.0, u16::MAX);
+        game.update(NO_INPUT, 0.0, arena);
+        assert_eq!(game.screen(), Screen::Victory);
+        game.update(NO_INPUT, 10.0, arena);
+        assert_eq!(game.elapsed(), 900.0);
+        game.update(ENTER, 0.0, arena);
+        assert_eq!(game.screen(), Screen::Playing);
+        assert_eq!(game.wave(), 1);
+        assert_eq!(game.elapsed(), 0.0);
+        assert_eq!(game.bosses_alive(), 0);
     }
 
     #[test]

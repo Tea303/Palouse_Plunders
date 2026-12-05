@@ -154,6 +154,12 @@ pub fn draw(game: &Game, world: &WorldMap) {
                 22,
                 LIGHTGRAY,
             );
+            centered(
+                "Survive 15 minutes and defeat all bosses",
+                center_y + 65.0,
+                20,
+                WHITE,
+            );
         }
         Screen::Playing => {
             let view = world.follow_rect(
@@ -175,10 +181,16 @@ pub fn draw(game: &Game, world: &WorldMap) {
                 let color = match enemy.kind() {
                     EnemyKind::Crawler => ORANGE,
                     EnemyKind::Jackrabbit => PINK,
+                    EnemyKind::Coyote => BROWN,
+                    EnemyKind::Brute => PURPLE,
+                    EnemyKind::Boss => RED,
                 };
                 draw_circle(pos.x, pos.y, radius, color);
                 let health = enemy.health().fraction();
-                if health < 1.0 {
+                if enemy.kind() == EnemyKind::Boss {
+                    draw_circle_lines(pos.x, pos.y, radius, 3.0, GOLD);
+                }
+                if health < 1.0 || enemy.kind() == EnemyKind::Boss {
                     let x = pos.x - radius;
                     let y = pos.y - radius - 7.0;
                     let width = radius * 2.0;
@@ -207,7 +219,8 @@ pub fn draw(game: &Game, world: &WorldMap) {
             };
             draw_circle_lines(player.x, player.y, PLAYER_RADIUS, 3.0, player_color);
             set_default_camera();
-            let timer = format!("Survived: {:.1}s", game.elapsed());
+            let seconds = game.elapsed() as u32;
+            let timer = format!("Survived: {:02}:{:02} / 15:00", seconds / 60, seconds % 60);
             draw_text(&timer, 20.0, 32.0, 24.0, WHITE);
             let count = format!(
                 "Enemies: {}   Defeated: {}",
@@ -245,6 +258,16 @@ pub fn draw(game: &Game, world: &WorldMap) {
             draw_text(&gems, 20.0, 164.0, 20.0, WHITE);
             let weapons = format!("Weapons: {}", game.arsenal().names());
             draw_text(&weapons, 20.0, 188.0, 18.0, WHITE);
+            let wave = if game.elapsed() >= 900.0 {
+                "Final battle - defeat remaining bosses".to_string()
+            } else {
+                format!("Wave: {}/15", game.wave())
+            };
+            draw_text(&wave, 20.0, 212.0, 20.0, WHITE);
+            if game.bosses_alive() > 0 {
+                let bosses = format!("BOSSES ACTIVE: {}", game.bosses_alive());
+                centered(&bosses, 32.0, 26, RED);
+            }
             centered(
                 "WASD / Arrows: Move   |   Esc: Pause",
                 screen_height() - 18.0,
@@ -292,8 +315,12 @@ pub fn draw(game: &Game, world: &WorldMap) {
             }
             centered("Press 1-6 to choose", center_y + 124.0, 20, LIGHTGRAY);
         }
-        Screen::GameOver => {
-            centered("Game Over", center_y - 70.0, 48, RED);
+        Screen::GameOver | Screen::Victory => {
+            if game.screen() == Screen::Victory {
+                centered("VICTORY!", center_y - 70.0, 48, GOLD);
+            } else {
+                centered("Game Over", center_y - 70.0, 48, RED);
+            }
             let timer = format!("Survived: {:.1}s", game.elapsed());
             centered(&timer, center_y - 20.0, 26, WHITE);
             let defeated = format!("Enemies defeated: {}", game.defeated());
