@@ -69,6 +69,16 @@ impl Game {
         self.experience
     }
 
+    pub fn level_progress(&self) -> (u32, u32, u32) {
+        let mut level = 1;
+        let mut remaining = self.experience;
+        while remaining >= level * 5 {
+            remaining -= level * 5;
+            level += 1;
+        }
+        (level, remaining, level * 5)
+    }
+
     pub fn defeated(&self) -> u32 {
         self.defeated
     }
@@ -369,6 +379,58 @@ mod tests {
             tick(&mut game, NO_INPUT, 0.0625);
         }
         assert!(game.defeated() > 0);
+    }
+
+    #[test]
+    fn leveling_uses_increasing_thresholds_and_carries_extra_experience() {
+        let mut game = Game::default();
+        for (total, expected) in [
+            (0, (1, 0, 5)),
+            (4, (1, 4, 5)),
+            (5, (2, 0, 10)),
+            (12, (2, 7, 10)),
+            (15, (3, 0, 15)),
+            (34, (4, 4, 20)),
+            (50, (5, 0, 25)),
+        ] {
+            game.experience = total;
+            assert_eq!(game.level_progress(), expected);
+        }
+    }
+
+    #[test]
+    fn collecting_a_gem_can_level_up_and_restart_resets_level() {
+        let mut game = Game::default();
+        let arena = Vec2::new(800.0, 600.0);
+        tick(&mut game, ENTER, 0.0);
+        game.experience = 4;
+        game.enemies.update(2.0, arena, game.player.position);
+        let position = game.enemies.active()[0].position();
+        assert_eq!(
+            game.enemies.hit_projectile(position, 4.0, 3),
+            enemy::ProjectileImpact::Hit { defeated: true }
+        );
+        game.player.position = position;
+        tick(&mut game, NO_INPUT, 0.0);
+        assert_eq!(game.experience(), 5);
+        assert_eq!(game.level_progress(), (2, 0, 10));
+        tick(&mut game, ESCAPE, 0.0);
+        tick(&mut game, ENTER, 0.0);
+        tick(&mut game, ENTER, 0.0);
+        assert_eq!(game.level_progress(), (1, 0, 5));
+    }
+
+    #[test]
+    fn leveling_handles_maximum_total_experience() {
+        let mut game = Game::default();
+        game.experience = u32::MAX;
+        let (level, progress, required) = game.level_progress();
+        assert!(progress < required);
+        assert_eq!(required, level * 5);
+        assert_eq!(
+            5 * u64::from(level - 1) * u64::from(level) / 2 + u64::from(progress),
+            u64::from(u32::MAX)
+        );
     }
 
     #[test]

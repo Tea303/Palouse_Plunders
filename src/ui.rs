@@ -71,8 +71,19 @@ pub fn draw(game: &Game) {
             draw_rectangle(20.0, 88.0, 180.0 * fraction, 12.0, health_color);
             draw_rectangle_lines(20.0, 88.0, 180.0, 12.0, 1.0, WHITE);
             let dropped_xp: u32 = game.experience_gems().iter().map(|gem| gem.value).sum();
-            let gems = format!("XP: {}   On ground: {}", game.experience(), dropped_xp);
-            draw_text(&gems, 20.0, 124.0, 20.0, WHITE);
+            let (level, progress, required) = game.level_progress();
+            let level_text = format!("Level: {}   XP: {}/{}", level, progress, required);
+            draw_text(&level_text, 20.0, 124.0, 20.0, WHITE);
+            let xp_fraction = progress as f32 / required as f32;
+            draw_rectangle(20.0, 132.0, 180.0, 12.0, DARKGRAY);
+            draw_rectangle(20.0, 132.0, 180.0 * xp_fraction, 12.0, SKYBLUE);
+            draw_rectangle_lines(20.0, 132.0, 180.0, 12.0, 1.0, WHITE);
+            let gems = format!(
+                "Total XP: {}   On ground: {}",
+                game.experience(),
+                dropped_xp
+            );
+            draw_text(&gems, 20.0, 164.0, 20.0, WHITE);
             centered(
                 "WASD / Arrows: Move   |   Esc: Pause",
                 screen_height() - 18.0,
