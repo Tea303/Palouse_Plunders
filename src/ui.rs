@@ -17,12 +17,22 @@ pub fn draw(game: &Game, world: &WorldMap) {
             );
         }
         Screen::Playing => {
-            let view = world.overview_rect(vec2(screen_width(), screen_height()));
+            let view = world.follow_rect(
+                game.player_position(),
+                vec2(screen_width(), screen_height()),
+            );
             let mut camera = Camera2D::from_display_rect(view);
             camera.zoom.y = camera.zoom.y.abs();
             set_camera(&camera);
             let size = world.size();
             draw_rectangle(0.0, 0.0, size.x, size.y, Color::from_rgba(47, 66, 48, 255));
+            let grid_color = Color::from_rgba(58, 78, 57, 255);
+            for x in (0..size.x as u32).step_by(100) {
+                draw_line(x as f32, 0.0, x as f32, size.y, 1.0, grid_color);
+            }
+            for y in (0..size.y as u32).step_by(100) {
+                draw_line(0.0, y as f32, size.x, y as f32, 1.0, grid_color);
+            }
             draw_rectangle_lines(0.0, 0.0, size.x, size.y, 4.0, LIGHTGRAY);
             for gem in game.experience_gems() {
                 let radius = crate::game::enemy::ExperienceGem::RADIUS;

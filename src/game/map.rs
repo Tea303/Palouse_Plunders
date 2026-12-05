@@ -25,6 +25,14 @@ impl WorldMap {
         let origin = (self.size - display) * 0.5;
         Rect::new(origin.x, origin.y, display.x, display.y)
     }
+    pub fn follow_rect(&self, player: Vec2, viewport: Vec2) -> Rect {
+        let overview = self.overview_rect(viewport);
+        let display = Vec2::new(overview.w, overview.h) * 0.5;
+        let available = self.size - display;
+        let origin = (player - display * 0.5).clamp(Vec2::ZERO, available.max(Vec2::ZERO))
+            + available.min(Vec2::ZERO) * 0.5;
+        Rect::new(origin.x, origin.y, display.x, display.y)
+    }
 }
 
 #[cfg(test)]
@@ -59,5 +67,51 @@ mod tests {
         let view = map.overview_rect(Vec2::ZERO);
         assert!(view.w.is_finite() && view.h.is_finite());
         assert!(view.w >= map.size().x && view.h >= map.size().y);
+    }
+
+    #[test]
+    fn camera_centers_on_player_and_tracks_movement() {
+        let map = WorldMap::default();
+        let viewport = Vec2::new(800.0, 600.0);
+        let view = map.follow_rect(Vec2::new(800.0, 600.0), viewport);
+        assert_eq!(
+            (view.x, view.y, view.w, view.h),
+            (400.0, 300.0, 800.0, 600.0)
+        );
+        let moved = map.follow_rect(Vec2::new(900.0, 500.0), viewport);
+        assert_eq!((moved.x, moved.y), (500.0, 200.0));
+    }
+
+    #[test]
+    fn camera_stops_at_world_edges() {
+        let map = WorldMap::default();
+        let viewport = Vec2::new(800.0, 600.0);
+        let first = map.follow_rect(Vec2::ZERO, viewport);
+        assert_eq!((first.x, first.y), (0.0, 0.0));
+        let last = map.follow_rect(map.size(), viewport);
+        assert_eq!((last.x + last.w, last.y + last.h), (1600.0, 1200.0));
+    }
+
+    #[test]
+    fn camera_preserves_aspect_and_centers_an_oversized_axis() {
+        let map = WorldMap::default();
+        let wide = map.follow_rect(Vec2::ZERO, Vec2::new(1200.0, 600.0));
+        assert_eq!((wide.x, wide.y, wide.w, wide.h), (0.0, 0.0, 1200.0, 600.0));
+        let tall = map.follow_rect(Vec2::ZERO, Vec2::new(400.0, 800.0));
+        assert_eq!(
+            (tall.x, tall.y, tall.w, tall.h),
+            (0.0, -200.0, 800.0, 1600.0)
+        );
+        let far = map.follow_rect(map.size(), Vec2::new(400.0, 800.0));
+        assert_eq!((far.x, far.y), (800.0, -200.0));
+    }
+
+    #[test]
+    fn camera_handles_zero_sized_viewport() {
+        let map = WorldMap::default();
+        let view = map.follow_rect(Vec2::ZERO, Vec2::ZERO);
+        assert!(view.x.is_finite() && view.y.is_finite());
+        assert!(view.w.is_finite() && view.h.is_finite());
+        assert!(view.w > 0.0 && view.h > 0.0);
     }
 }
