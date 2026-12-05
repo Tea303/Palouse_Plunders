@@ -1,7 +1,8 @@
+use crate::game::map::WorldMap;
 use crate::game::{Game, PLAYER_RADIUS, Projectile, Screen, enemy::EnemyKind};
 use macroquad::prelude::*;
 
-pub fn draw(game: &Game) {
+pub fn draw(game: &Game, world: &WorldMap) {
     clear_background(Color::from_rgba(28, 39, 34, 255));
 
     let center_y = screen_height() * 0.5;
@@ -16,6 +17,13 @@ pub fn draw(game: &Game) {
             );
         }
         Screen::Playing => {
+            let view = world.overview_rect(vec2(screen_width(), screen_height()));
+            let mut camera = Camera2D::from_display_rect(view);
+            camera.zoom.y = camera.zoom.y.abs();
+            set_camera(&camera);
+            let size = world.size();
+            draw_rectangle(0.0, 0.0, size.x, size.y, Color::from_rgba(47, 66, 48, 255));
+            draw_rectangle_lines(0.0, 0.0, size.x, size.y, 4.0, LIGHTGRAY);
             for gem in game.experience_gems() {
                 let radius = crate::game::enemy::ExperienceGem::RADIUS;
                 draw_poly(gem.position.x, gem.position.y, 4, radius, 0.0, BLUE);
@@ -48,6 +56,7 @@ pub fn draw(game: &Game) {
                 SKYBLUE
             };
             draw_circle_lines(player.x, player.y, PLAYER_RADIUS, 3.0, player_color);
+            set_default_camera();
             let timer = format!("Survived: {:.1}s", game.elapsed());
             draw_text(&timer, 20.0, 32.0, 24.0, WHITE);
             let count = format!(

@@ -1,12 +1,13 @@
 mod game;
 mod ui;
 
-use game::{FrameInput, Game, Upgrade};
+use game::{FrameInput, Game, Upgrade, map::WorldMap};
 use macroquad::prelude::*;
 
 #[macroquad::main("Palouse Plunders")]
 async fn main() {
     let mut game = Game::default();
+    let world = WorldMap::default();
 
     loop {
         let input = FrameInput {
@@ -26,12 +27,11 @@ async fn main() {
                 axis(KeyCode::S, KeyCode::Down) - axis(KeyCode::W, KeyCode::Up),
             ),
         };
-        let arena_size = vec2(screen_width(), screen_height());
-        if !game.update(input, get_frame_time(), arena_size) {
+        if !game.update(input, get_frame_time(), world.size()) {
             break;
         }
 
-        ui::draw(&game);
+        ui::draw(&game, &world);
         next_frame().await;
     }
 }
