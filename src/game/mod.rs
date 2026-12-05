@@ -67,7 +67,7 @@ impl Game {
     /// Returns false when the player exits from the menu.
     pub fn update(&mut self, input: FrameInput, delta_time: f32, arena_size: Vec2) -> bool {
         match self.screen {
-            Screen::Menu if input.enter => {
+            Screen::Menu | Screen::GameOver if input.enter => {
                 self.elapsed = 0.0;
                 self.enemies = EnemyField::default();
                 self.defeated = 0;
@@ -91,6 +91,10 @@ impl Game {
                 });
                 let touching_enemy = self.player_touching_enemy();
                 self.player.update_contact(touching_enemy, delta_time);
+                if self.player.health() == 0 {
+                    self.screen = Screen::GameOver;
+                    return true;
+                }
                 self.weapon.tick(delta_time);
                 if let Some(shot) = self
                     .weapon
@@ -101,6 +105,7 @@ impl Game {
             }
             Screen::Paused if input.escape => self.screen = Screen::Playing,
             Screen::Paused if input.enter => self.screen = Screen::Menu,
+            Screen::GameOver if input.escape => self.screen = Screen::Menu,
             _ => {}
         }
         true
@@ -131,6 +136,92 @@ mod tests {
         escape: false,
         movement: Vec2::ZERO,
     };
+
+    fn finish_run(game: &mut Game) {
+        let arena = Vec2::new(80.0, 80.0);
+        game.update(ENTER, 0.0, arena);
+        for _ in 0..9 {
+            game.player.update_contact(true, 1.0);
+        }
+        assert_eq!(game.player_health(), 10);
+        game.update(NO_INPUT, 2.0, arena);
+        assert_eq!(game.player_health(), 0);
+        assert_eq!(game.screen(), Screen::GameOver);
+    }
+
+    #[test]
+    fn fatal_contact_ends_run_and_freezes_gameplay() {
+        let mut game = Game::default();
+        finish_run(&mut game);
+        let elapsed = game.elapsed();
+        let defeated = game.defeated();
+        let position = game.player_position();
+        let enemies: Vec<_> = game
+            .enemies()
+            .iter()
+            .map(|enemy| enemy.position())
+            .collect();
+        let shots: Vec<_> = game
+            .projectiles()
+            .iter()
+            .map(|shot| shot.position)
+            .collect();
+        tick(
+            &mut game,
+            FrameInput {
+                movement: Vec2::ONE,
+                ..NO_INPUT
+            },
+            10.0,
+        );
+        assert_eq!(game.screen(), Screen::GameOver);
+        assert_eq!(game.elapsed(), elapsed);
+        assert_eq!(game.defeated(), defeated);
+        assert_eq!(game.player_position(), position);
+        assert_eq!(game.player_health(), 0);
+        assert_eq!(
+            game.enemies()
+                .iter()
+                .map(|enemy| enemy.position())
+                .collect::<Vec<_>>(),
+            enemies
+        );
+        assert_eq!(
+            game.projectiles()
+                .iter()
+                .map(|shot| shot.position)
+                .collect::<Vec<_>>(),
+            shots
+        );
+    }
+
+    #[test]
+    fn game_over_enter_restarts_with_fresh_state() {
+        let mut game = Game::default();
+        finish_run(&mut game);
+        game.defeated = 5;
+        tick(&mut game, ENTER, 0.0);
+        assert_eq!(game.screen(), Screen::Playing);
+        assert_eq!(game.player_health(), game.player_max_health());
+        assert_eq!(game.elapsed(), 0.0);
+        assert_eq!(game.defeated(), 0);
+        assert_eq!(game.player_position(), Vec2::new(400.0, 300.0));
+        assert!(game.enemies().is_empty());
+        assert!(game.projectiles().is_empty());
+        game.player.update_contact(true, 0.0);
+        assert_eq!(game.player_health(), 90);
+    }
+
+    #[test]
+    fn game_over_escape_returns_to_menu() {
+        let mut game = Game::default();
+        finish_run(&mut game);
+        assert!(tick(&mut game, ESCAPE, 0.0));
+        assert_eq!(game.screen(), Screen::Menu);
+        assert!(tick(&mut game, ENTER, 0.0));
+        assert_eq!(game.screen(), Screen::Playing);
+        assert_eq!(game.player_health(), game.player_max_health());
+    }
 
     #[test]
     fn contact_damages_player_and_new_run_resets_health() {

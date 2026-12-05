@@ -6,6 +6,7 @@ pub enum Screen {
     Menu,
     Playing,
     Paused,
+    GameOver,
 }
 
 pub struct FrameInput {

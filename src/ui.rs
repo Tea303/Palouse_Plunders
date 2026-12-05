@@ -83,6 +83,15 @@ pub fn draw(game: &Game) {
                 LIGHTGRAY,
             );
         }
+        Screen::GameOver => {
+            centered("Game Over", center_y - 70.0, 48, RED);
+            let timer = format!("Survived: {:.1}s", game.elapsed());
+            centered(&timer, center_y - 20.0, 26, WHITE);
+            let defeated = format!("Enemies defeated: {}", game.defeated());
+            centered(&defeated, center_y + 15.0, 26, WHITE);
+            centered("Enter: Restart", center_y + 65.0, 22, LIGHTGRAY);
+            centered("Esc: Main Menu", center_y + 95.0, 22, LIGHTGRAY);
+        }
     }
 }
 
