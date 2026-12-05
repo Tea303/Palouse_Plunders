@@ -1,3 +1,4 @@
+mod collision;
 pub mod enemy;
 pub mod environment;
 pub mod map;
@@ -119,7 +120,18 @@ impl Game {
     }
 
     /// Returns false when the player exits from the menu.
+    #[cfg(test)]
     pub fn update(&mut self, input: FrameInput, delta_time: f32, arena_size: Vec2) -> bool {
+        self.update_with_scenery(input, delta_time, arena_size, &[])
+    }
+
+    pub fn update_with_scenery(
+        &mut self,
+        input: FrameInput,
+        delta_time: f32,
+        arena_size: Vec2,
+        scenery: &[environment::Scenery],
+    ) -> bool {
         match self.screen {
             Screen::Menu | Screen::GameOver if input.enter => {
                 self.elapsed = 0.0;
@@ -137,9 +149,11 @@ impl Game {
             Screen::Playing if input.escape => self.screen = Screen::Paused,
             Screen::Playing => {
                 self.elapsed += delta_time;
-                self.player.move_in(input.movement, delta_time, arena_size);
+                self.player
+                    .move_in_with_scenery(input.movement, delta_time, arena_size, scenery);
                 let player_position = self.player.position;
-                self.enemies.update(delta_time, arena_size, player_position);
+                self.enemies
+                    .update_with_scenery(delta_time, arena_size, player_position, scenery);
                 self.projectiles.retain_mut(|shot| {
                     let (keep, defeated) = shot.update(delta_time, arena_size, &mut self.enemies);
                     self.defeated += u32::from(defeated);

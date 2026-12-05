@@ -60,7 +60,16 @@ pub trait Enemy: std::fmt::Debug {
     fn position(&self) -> Vec2;
     fn health(&self) -> &Health;
     fn take_damage(&mut self, amount: u16);
-    fn advance(&mut self, player_position: Vec2, seconds: f32);
+    #[cfg(test)]
+    fn advance(&mut self, player_position: Vec2, seconds: f32) {
+        self.advance_with_scenery(player_position, seconds, &[]);
+    }
+    fn advance_with_scenery(
+        &mut self,
+        player_position: Vec2,
+        seconds: f32,
+        scenery: &[super::environment::Scenery],
+    );
 }
 
 #[derive(Debug)]
@@ -95,8 +104,19 @@ impl Enemy for Crawler {
         self.health.take_damage(amount);
     }
 
-    fn advance(&mut self, player_position: Vec2, seconds: f32) {
-        chase(&mut self.position, player_position, 58.0 * seconds);
+    fn advance_with_scenery(
+        &mut self,
+        player_position: Vec2,
+        seconds: f32,
+        scenery: &[super::environment::Scenery],
+    ) {
+        self.position = super::collision::chase_with_scenery(
+            self.position,
+            player_position,
+            58.0 * seconds,
+            self.kind().radius(),
+            scenery,
+        );
     }
 }
 
@@ -132,18 +152,19 @@ impl Enemy for Jackrabbit {
         self.health.take_damage(amount);
     }
 
-    fn advance(&mut self, player_position: Vec2, seconds: f32) {
-        chase(&mut self.position, player_position, 105.0 * seconds);
-    }
-}
-
-fn chase(position: &mut Vec2, target: Vec2, step: f32) {
-    let offset = target - *position;
-    let distance = offset.length();
-    if distance <= step {
-        *position = target;
-    } else {
-        *position += offset * (step / distance);
+    fn advance_with_scenery(
+        &mut self,
+        player_position: Vec2,
+        seconds: f32,
+        scenery: &[super::environment::Scenery],
+    ) {
+        self.position = super::collision::chase_with_scenery(
+            self.position,
+            player_position,
+            105.0 * seconds,
+            self.kind().radius(),
+            scenery,
+        );
     }
 }
 
@@ -232,16 +253,27 @@ impl EnemyField {
         SPAWN_INTERVALS[tier]
     }
 
-    pub fn update(&mut self, mut seconds: f32, arena_size: Vec2, player_position: Vec2) {
+    #[cfg(test)]
+    pub fn update(&mut self, seconds: f32, arena_size: Vec2, player_position: Vec2) {
+        self.update_with_scenery(seconds, arena_size, player_position, &[]);
+    }
+
+    pub fn update_with_scenery(
+        &mut self,
+        mut seconds: f32,
+        arena_size: Vec2,
+        player_position: Vec2,
+        scenery: &[super::environment::Scenery],
+    ) {
         // Split at spawn times so each new enemy moves only for the time it existed.
         while self.active.len() < MAX_ENEMIES {
             let until_spawn = self.spawn_interval() - self.spawn_clock;
             if seconds < until_spawn {
                 self.spawn_clock += seconds;
-                self.advance_all(player_position, seconds);
+                self.advance_all(player_position, seconds, scenery);
                 return;
             }
-            self.advance_all(player_position, until_spawn);
+            self.advance_all(player_position, until_spawn, scenery);
             seconds -= until_spawn;
             self.spawn_clock = 0.0;
             self.spawn(arena_size);
@@ -249,12 +281,17 @@ impl EnemyField {
 
         // Keep the normal spawn cadence once space becomes available.
         self.spawn_clock = (self.spawn_clock + seconds) % self.spawn_interval();
-        self.advance_all(player_position, seconds);
+        self.advance_all(player_position, seconds, scenery);
     }
 
-    fn advance_all(&mut self, player_position: Vec2, seconds: f32) {
+    fn advance_all(
+        &mut self,
+        player_position: Vec2,
+        seconds: f32,
+        scenery: &[super::environment::Scenery],
+    ) {
         for enemy in &mut self.active {
-            enemy.advance(player_position, seconds);
+            enemy.advance_with_scenery(player_position, seconds, scenery);
         }
     }
 

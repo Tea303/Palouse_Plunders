@@ -41,10 +41,31 @@ impl Player {
         self.speed = (self.speed * 1.1).min(1000.0);
     }
 
+    #[cfg(test)]
     pub(super) fn move_in(&mut self, direction: Vec2, seconds: f32, arena: Vec2) {
+        self.move_in_with_scenery(direction, seconds, arena, &[]);
+    }
+
+    pub(super) fn move_in_with_scenery(
+        &mut self,
+        direction: Vec2,
+        seconds: f32,
+        arena: Vec2,
+        scenery: &[super::environment::Scenery],
+    ) {
         let step = direction.normalize_or_zero() * self.speed * seconds;
         let inset = (arena * 0.5).min(Vec2::splat(super::PLAYER_RADIUS));
-        self.position = (self.position + step).clamp(inset, arena - inset);
+        let target = (self.position + step).clamp(inset, arena - inset);
+        self.position = if scenery.is_empty() {
+            target
+        } else {
+            super::collision::slide(
+                self.position,
+                target - self.position,
+                super::PLAYER_RADIUS,
+                scenery,
+            )
+        };
     }
 }
 
