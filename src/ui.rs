@@ -53,6 +53,18 @@ pub fn draw(game: &Game) {
             draw_text(&count, 20.0, 56.0, 20.0, WHITE);
             let hp = format!("HP: {}/{}", game.player_health(), game.player_max_health());
             draw_text(&hp, 20.0, 80.0, 20.0, WHITE);
+            let fraction =
+                (game.player_health() as f32 / game.player_max_health() as f32).clamp(0.0, 1.0);
+            let health_color = if fraction > 0.5 {
+                LIME
+            } else if fraction > 0.25 {
+                YELLOW
+            } else {
+                RED
+            };
+            draw_rectangle(20.0, 88.0, 180.0, 12.0, DARKGRAY);
+            draw_rectangle(20.0, 88.0, 180.0 * fraction, 12.0, health_color);
+            draw_rectangle_lines(20.0, 88.0, 180.0, 12.0, 1.0, WHITE);
             centered(
                 "WASD / Arrows: Move   |   Esc: Pause",
                 screen_height() - 18.0,
