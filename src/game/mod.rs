@@ -1,4 +1,5 @@
 pub mod enemy;
+pub mod environment;
 pub mod map;
 mod player;
 mod projectile;
