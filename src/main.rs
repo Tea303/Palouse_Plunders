@@ -27,7 +27,12 @@ async fn main() {
                 axis(KeyCode::S, KeyCode::Down) - axis(KeyCode::W, KeyCode::Up),
             ),
         };
-        if !game.update(input, get_frame_time(), world.size()) {
+        if !game.update_with_scenery(
+            input,
+            get_frame_time(),
+            world.size(),
+            &game::environment::SCENERY,
+        ) {
             break;
         }
 
