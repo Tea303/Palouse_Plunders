@@ -1,10 +1,12 @@
 pub mod arsenal;
 mod collision;
 pub mod enemy;
+pub mod enemy_attacks;
 pub mod environment;
 pub mod map;
 mod player;
 mod projectile;
+pub mod stage;
 mod state;
 mod weapon;
 
@@ -18,6 +20,8 @@ pub use projectile::Projectile;
 pub use state::{FrameInput, Screen, Upgrade};
 
 pub const PLAYER_RADIUS: f32 = 13.0;
+pub const MAX_DAMAGE_UPGRADES: u8 = 8;
+pub const MAX_ATTACK_SPEED_UPGRADES: u8 = 4;
 
 #[derive(Debug, Default)]
 pub struct Game {
@@ -27,6 +31,10 @@ pub struct Game {
     defeated: u32,
     experience: u32,
     pending_upgrades: u32,
+    damage_upgrades: u8,
+    attack_speed_upgrades: u8,
+    shake_timer: f32,
+    shake_strength: f32,
     projectiles: Vec<Projectile>,
     weapon: Weapon,
     arsenal: arsenal::Arsenal,
@@ -34,6 +42,11 @@ pub struct Game {
 }
 
 impl Game {
+    pub fn select_stage(&mut self, stage: stage::Stage) {
+        if self.screen == Screen::Menu {
+            self.enemies.set_stage(Some(stage));
+        }
+    }
     pub fn screen(&self) -> Screen {
         self.screen
     }
@@ -59,6 +72,20 @@ impl Game {
         self.elapsed
     }
 
+    pub fn wave(&self) -> u32 {
+        self.enemies.wave()
+    }
+
+    pub fn bosses_alive(&self) -> usize {
+        self.enemies.bosses_alive()
+    }
+
+    pub fn hostile_shots(&self) -> &[enemy_attacks::HostileShot] {
+        self.enemies.hostile_shots()
+    }
+    pub fn current_wave_alive(&self) -> usize {
+        self.enemies.current_wave_alive()
+    }
     pub fn enemies(&self) -> &[Box<dyn Enemy>] {
         self.enemies.active()
     }
@@ -85,6 +112,23 @@ impl Game {
         (level, remaining, level * 5)
     }
 
+    pub fn damage_upgrades(&self) -> u8 {
+        self.damage_upgrades
+    }
+    pub fn attack_speed_upgrades(&self) -> u8 {
+        self.attack_speed_upgrades
+    }
+    pub fn damage_numbers(&self) -> &[enemy::DamageNumber] {
+        self.enemies.damage_numbers()
+    }
+    pub fn shake_offset(&self) -> Vec2 {
+        if self.shake_timer <= 0.0 {
+            return Vec2::ZERO;
+        }
+        let strength = self.shake_strength * (self.shake_timer / 0.24).clamp(0.0, 1.0);
+        let t = self.shake_timer * 85.0;
+        Vec2::new(t.sin(), (t * 1.37).cos()) * strength
+    }
     pub fn pending_upgrades(&self) -> u32 {
         self.pending_upgrades
     }
@@ -112,10 +156,18 @@ impl Game {
         }
         match upgrade {
             Upgrade::Damage => {
+                if self.damage_upgrades >= MAX_DAMAGE_UPGRADES {
+                    return;
+                }
+                self.damage_upgrades += 1;
                 self.weapon.upgrade_damage();
                 self.arsenal.upgrade_damage();
             }
             Upgrade::AttackSpeed => {
+                if self.attack_speed_upgrades >= MAX_ATTACK_SPEED_UPGRADES {
+                    return;
+                }
+                self.attack_speed_upgrades += 1;
                 self.weapon.upgrade_attack_speed();
                 self.arsenal.upgrade_attack_speed();
             }
@@ -160,12 +212,18 @@ impl Game {
         scenery: &[environment::Scenery],
     ) -> bool {
         match self.screen {
-            Screen::Menu | Screen::GameOver if input.enter => {
+            Screen::Menu | Screen::GameOver | Screen::Victory if input.enter => {
                 self.elapsed = 0.0;
+                let stage = self.enemies.stage();
                 self.enemies = EnemyField::default();
+                self.enemies.set_stage(stage);
                 self.defeated = 0;
                 self.experience = 0;
                 self.pending_upgrades = 0;
+                self.damage_upgrades = 0;
+                self.attack_speed_upgrades = 0;
+                self.shake_timer = 0.0;
+                self.shake_strength = 0.0;
                 self.projectiles.clear();
                 self.weapon = Weapon::default();
                 self.arsenal = arsenal::Arsenal::default();
@@ -176,23 +234,59 @@ impl Game {
             Screen::Menu if input.escape => return false,
             Screen::Playing if input.escape => self.screen = Screen::Paused,
             Screen::Playing => {
-                self.elapsed += delta_time;
+                let hp_before = self.player.health();
+                self.shake_timer = (self.shake_timer - delta_time.max(0.0)).max(0.0);
+                self.enemies.tick_damage_numbers(delta_time);
                 self.player
                     .move_in_with_scenery(input.movement, delta_time, arena_size, scenery);
                 let player_position = self.player.position;
                 self.enemies
                     .update_with_scenery(delta_time, arena_size, player_position, scenery);
+                self.elapsed = self.enemies.elapsed();
+                self.enemies.age_experience(delta_time);
                 self.projectiles.retain_mut(|shot| {
                     let (keep, defeated) = shot.update(delta_time, arena_size, &mut self.enemies);
                     self.defeated += u32::from(defeated);
                     keep
                 });
+                self.player.update_contact(false, delta_time);
+                if let Some(hit) = self.enemies.take_special_hit() {
+                    self.player.receive_special_hit(hit, arena_size, scenery);
+                }
                 let touching_enemy = self.player_touching_enemy();
-                self.player.update_contact(touching_enemy, delta_time);
+                if touching_enemy
+                    && self.enemies.active().iter().any(|enemy| {
+                        enemy.kind().is_boss()
+                            && enemy.position().distance(self.player.position)
+                                <= enemy.kind().radius() + PLAYER_RADIUS
+                    })
+                {
+                    self.player.receive_special_hit(
+                        enemy_attacks::EnemyHit {
+                            damage: 20,
+                            slow: 0.0,
+                            knockback: Vec2::ZERO,
+                        },
+                        arena_size,
+                        scenery,
+                    );
+                }
+                self.player.update_contact(touching_enemy, 0.0);
+                let lost = hp_before.saturating_sub(self.player.health());
+                if lost > 0 {
+                    self.shake_timer = 0.24;
+                    self.shake_strength = (3.0 + f32::from(lost) * 0.22).min(8.0);
+                }
+                let player_position = self.player.position;
                 if self.player.health() == 0 {
                     self.screen = Screen::GameOver;
                     return true;
                 }
+                if self.enemies.victory_ready() {
+                    self.screen = Screen::Victory;
+                    return true;
+                }
+                self.enemies.attract_experience(player_position, delta_time);
                 let collected = self
                     .enemies
                     .collect_experience(player_position, PLAYER_RADIUS);
@@ -210,6 +304,9 @@ impl Game {
                 self.defeated += self
                     .arsenal
                     .tick(delta_time, player_position, &mut self.enemies);
+                if self.enemies.victory_ready() {
+                    self.screen = Screen::Victory;
+                }
             }
             Screen::UpgradeSelection => {
                 if let Some(upgrade) = input.upgrade {
@@ -218,7 +315,7 @@ impl Game {
             }
             Screen::Paused if input.escape => self.screen = Screen::Playing,
             Screen::Paused if input.enter => self.screen = Screen::Menu,
-            Screen::GameOver if input.escape => self.screen = Screen::Menu,
+            Screen::GameOver | Screen::Victory if input.escape => self.screen = Screen::Menu,
             _ => {}
         }
         true
@@ -262,6 +359,113 @@ mod tests {
             },
             0.0,
         );
+    }
+
+    #[test]
+    fn xp_magnet_freezes_while_paused_and_choosing_upgrades() {
+        let mut game = Game::default();
+        let arena = Vec2::new(800.0, 600.0);
+        game.update(ENTER, 0.0, arena);
+        let target = game.player_position();
+        game.enemies.update(1.5, arena, target);
+        let gem_position = game.enemies.active()[0].position();
+        assert_eq!(
+            game.enemies.hit_projectile(gem_position, 4.0, 3),
+            enemy::ProjectileImpact::Hit { defeated: true }
+        );
+        game.player.position = gem_position + Vec2::new(45.0, 0.0);
+        tick(&mut game, ESCAPE, 0.0);
+        tick(&mut game, NO_INPUT, 1.0);
+        assert_eq!(game.experience_gems()[0].position, gem_position);
+        tick(&mut game, ESCAPE, 0.0);
+        game.gain_experience(5);
+        tick(&mut game, NO_INPUT, 1.0);
+        assert_eq!(game.experience_gems()[0].position, gem_position);
+        choose(&mut game, Upgrade::Damage);
+        tick(&mut game, NO_INPUT, 0.25);
+        assert!(game.experience_gems().is_empty());
+        assert_eq!(game.experience(), 6);
+    }
+
+    #[test]
+    fn victory_requires_ten_minutes_and_defeating_all_bosses() {
+        let mut game = Game::default();
+        let arena = Vec2::new(800.0, 600.0);
+        game.update(ENTER, 0.0, arena);
+        game.enemies.update(599.0, arena, arena * 0.5);
+        game.enemies.damage_area(arena * 0.5, 2000.0, u16::MAX);
+        game.enemies.collect_experience(arena * 0.5, 2000.0);
+        game.update(NO_INPUT, 0.0, arena);
+        assert_eq!(game.screen(), Screen::Playing);
+        game.enemies.update(1.0, arena, arena * 0.5);
+        game.update(NO_INPUT, 0.0, arena);
+        assert_eq!(game.screen(), Screen::Playing);
+        assert_eq!(game.bosses_alive(), 1);
+        game.enemies.damage_area(arena * 0.5, 2000.0, u16::MAX);
+        game.update(NO_INPUT, 0.0, arena);
+        assert_eq!(game.screen(), Screen::Victory);
+        game.update(NO_INPUT, 10.0, arena);
+        assert_eq!(game.elapsed(), 600.0);
+        game.update(ENTER, 0.0, arena);
+        assert_eq!(game.screen(), Screen::Playing);
+        assert_eq!(game.wave(), 1);
+        assert_eq!(game.elapsed(), 0.0);
+        assert_eq!(game.bosses_alive(), 0);
+    }
+
+    #[test]
+    fn repeated_offense_upgrades_are_capped_and_reset() {
+        let mut game = Game::default();
+        tick(&mut game, ENTER, 0.0);
+        game.pending_upgrades = 30;
+        game.screen = Screen::UpgradeSelection;
+        for _ in 0..20 {
+            choose(&mut game, Upgrade::Damage);
+        }
+        assert_eq!(game.damage_upgrades(), MAX_DAMAGE_UPGRADES);
+        assert_eq!(game.pending_upgrades(), 22);
+        for _ in 0..20 {
+            choose(&mut game, Upgrade::AttackSpeed);
+        }
+        assert_eq!(game.attack_speed_upgrades(), MAX_ATTACK_SPEED_UPGRADES);
+        assert_eq!(game.pending_upgrades(), 18);
+        game.screen = Screen::GameOver;
+        tick(&mut game, ENTER, 0.0);
+        assert_eq!(game.damage_upgrades(), 0);
+        assert_eq!(game.attack_speed_upgrades(), 0);
+    }
+
+    #[test]
+    fn shake_starts_on_damage_and_expires_while_playing() {
+        let mut game = Game::default();
+        let size = Vec2::splat(80.0);
+        game.update(ENTER, 0.0, size);
+        game.update(NO_INPUT, 2.0, size);
+        assert!(game.player_health() < 100);
+        assert!(game.shake_offset().length() > 0.0);
+        game.update(NO_INPUT, 0.3, size);
+        assert_eq!(game.shake_offset(), Vec2::ZERO);
+    }
+
+    #[test]
+    fn gem_lifetime_freezes_on_pause_and_upgrade_selection() {
+        let mut game = Game::default();
+        let arena = Vec2::new(800.0, 600.0);
+        game.update(ENTER, 0.0, arena);
+        game.enemies.update(1.0, arena, game.player_position());
+        let pos = game.enemies.active()[0].position();
+        assert!(matches!(
+            game.enemies.hit_projectile(pos, 4.0, 100),
+            enemy::ProjectileImpact::Hit { defeated: true }
+        ));
+        let initial = game.experience_gems()[0].remaining;
+        game.update(ESCAPE, 0.0, arena);
+        game.update(NO_INPUT, 60.0, arena);
+        assert_eq!(game.experience_gems()[0].remaining, initial);
+        game.update(ESCAPE, 0.0, arena);
+        game.gain_experience(5);
+        game.update(NO_INPUT, 60.0, arena);
+        assert_eq!(game.experience_gems()[0].remaining, initial);
     }
 
     #[test]

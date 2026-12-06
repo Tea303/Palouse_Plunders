@@ -3,17 +3,31 @@ use macroquad::prelude::{Rect, Vec2};
 #[derive(Debug)]
 pub struct WorldMap {
     size: Vec2,
+    stage: super::stage::Stage,
 }
 
 impl Default for WorldMap {
     fn default() -> Self {
         Self {
             size: Vec2::new(1600.0, 1200.0),
+            stage: super::stage::Stage::Fields,
         }
     }
 }
 
 impl WorldMap {
+    pub fn new(stage: super::stage::Stage) -> Self {
+        Self {
+            size: Vec2::new(3200.0, 2400.0),
+            stage,
+        }
+    }
+    pub fn stage(&self) -> super::stage::Stage {
+        self.stage
+    }
+    pub fn obstacles(&self) -> Vec<super::environment::Scenery> {
+        self.stage.obstacles()
+    }
     pub fn size(&self) -> Vec2 {
         self.size
     }
@@ -27,7 +41,7 @@ impl WorldMap {
     }
     pub fn follow_rect(&self, player: Vec2, viewport: Vec2) -> Rect {
         let overview = self.overview_rect(viewport);
-        let display = Vec2::new(overview.w, overview.h) * 0.5;
+        let display = Vec2::new(overview.w, overview.h) * (800.0 / self.size.x);
         let available = self.size - display;
         let origin = (player - display * 0.5).clamp(Vec2::ZERO, available.max(Vec2::ZERO))
             + available.min(Vec2::ZERO) * 0.5;

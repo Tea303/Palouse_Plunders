@@ -188,3 +188,11 @@ mod tests {
         assert!(position.distance(target) < 0.01);
     }
 }
+
+pub(super) fn blocked_segment(start: Vec2, end: Vec2, radius: f32, scenery: &[Scenery]) -> bool {
+    scenery.iter().any(|object| {
+        let r = expanded(object.bounds, radius);
+        let inside = |p: Vec2| p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h;
+        inside(start) || inside(end) || crosses(start, end, r)
+    })
+}

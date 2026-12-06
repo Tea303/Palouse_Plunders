@@ -8,7 +8,9 @@ use macroquad::prelude::*;
 #[macroquad::main("Palouse Plunders")]
 async fn main() {
     let mut game = Game::default();
-    let world = WorldMap::default();
+    let mut world = WorldMap::new(game::stage::Stage::Fields);
+    let mut scenery = world.obstacles();
+    game.select_stage(world.stage());
 
      // Game Music
      let music = load_sound("assets/audio/song.ogg").await.unwrap();
@@ -19,6 +21,23 @@ async fn main() {
      });
 
     loop {
+        if game.screen() == game::Screen::Menu {
+            use game::stage::Stage;
+            let selected = if is_key_pressed(KeyCode::Key1) {
+                Some(Stage::Fields)
+            } else if is_key_pressed(KeyCode::Key2) {
+                Some(Stage::Campus)
+            } else if is_key_pressed(KeyCode::Key3) {
+                Some(Stage::Downtown)
+            } else {
+                ui::menu_stage_click()
+            };
+            if let Some(stage) = selected {
+                world = WorldMap::new(stage);
+                scenery = world.obstacles();
+                game.select_stage(stage);
+            }
+        }
         let input = FrameInput {
             upgrade: if is_key_pressed(KeyCode::Key1) {
                 Some(Upgrade::Damage)
@@ -35,19 +54,15 @@ async fn main() {
             } else {
                 None
             },
-            enter: is_key_pressed(KeyCode::Enter),
+            enter: is_key_pressed(KeyCode::Enter)
+                || (game.screen() == game::Screen::Menu && ui::menu_start_clicked()),
             escape: is_key_pressed(KeyCode::Escape),
             movement: vec2(
                 axis(KeyCode::D, KeyCode::Right) - axis(KeyCode::A, KeyCode::Left),
                 axis(KeyCode::S, KeyCode::Down) - axis(KeyCode::W, KeyCode::Up),
             ),
         };
-        if !game.update_with_scenery(
-            input,
-            get_frame_time(),
-            world.size(),
-            &game::environment::SCENERY,
-        ) {
+        if !game.update_with_scenery(input, get_frame_time(), world.size(), &scenery) {
             break;
         }
 

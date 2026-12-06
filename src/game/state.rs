@@ -7,6 +7,7 @@ pub enum Screen {
     Playing,
     Paused,
     GameOver,
+    Victory,
     UpgradeSelection,
 }
 
