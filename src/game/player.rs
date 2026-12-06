@@ -6,6 +6,7 @@ pub(super) struct Player {
     health: u16,
     speed: f32,
     damage_cooldown: f32,
+    slow_left: f32,
 }
 
 impl Default for Player {
@@ -15,6 +16,7 @@ impl Default for Player {
             health: Self::MAX_HEALTH,
             speed: Self::SPEED,
             damage_cooldown: 0.0,
+            slow_left: 0.0,
         }
     }
 }
@@ -37,6 +39,28 @@ impl Player {
         }
     }
 
+    pub(super) fn receive_special_hit(
+        &mut self,
+        hit: super::enemy_attacks::EnemyHit,
+        arena: Vec2,
+        scenery: &[super::environment::Scenery],
+    ) {
+        if self.damage_cooldown > 0.0 || self.health == 0 {
+            return;
+        }
+        self.health = self.health.saturating_sub(hit.damage);
+        self.damage_cooldown = Self::DAMAGE_INTERVAL;
+        self.slow_left = self.slow_left.max(hit.slow);
+        let inset = (arena * 0.5).min(Vec2::splat(super::PLAYER_RADIUS));
+        let target = (self.position + hit.knockback).clamp(inset, arena - inset);
+        self.position = super::collision::slide(
+            self.position,
+            target - self.position,
+            super::PLAYER_RADIUS,
+            scenery,
+        );
+    }
+
     pub(super) fn upgrade_speed(&mut self) {
         self.speed = (self.speed * 1.1).min(1000.0);
     }
@@ -53,7 +77,9 @@ impl Player {
         arena: Vec2,
         scenery: &[super::environment::Scenery],
     ) {
-        let step = direction.normalize_or_zero() * self.speed * seconds;
+        let slowed = seconds.max(0.0).min(self.slow_left);
+        self.slow_left = (self.slow_left - seconds.max(0.0)).max(0.0);
+        let step = direction.normalize_or_zero() * self.speed * (seconds - slowed * 0.35);
         let inset = (arena * 0.5).min(Vec2::splat(super::PLAYER_RADIUS));
         let target = (self.position + step).clamp(inset, arena - inset);
         self.position = if scenery.is_empty() {
@@ -107,6 +133,25 @@ mod tests {
         assert_eq!(player.health(), 90);
         player.update_contact(true, 0.0);
         assert_eq!(player.health(), 80);
+    }
+
+    #[test]
+    fn special_hit_applies_damage_slow_and_bounded_knockback() {
+        let mut player = Player::default();
+        player.position = Vec2::splat(50.0);
+        let arena = Vec2::splat(200.0);
+        let hit = super::super::enemy_attacks::EnemyHit {
+            damage: 20,
+            slow: 1.0,
+            knockback: Vec2::new(-100.0, 0.0),
+        };
+        player.receive_special_hit(hit, arena, &[]);
+        assert_eq!(player.health(), 80);
+        assert_eq!(player.position.x, 13.0);
+        player.receive_special_hit(hit, arena, &[]);
+        assert_eq!(player.health(), 80);
+        player.move_in(Vec2::X, 0.5, arena);
+        assert!((player.position.x - 84.5).abs() < 0.001);
     }
 
     #[test]
