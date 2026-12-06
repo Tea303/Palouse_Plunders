@@ -1,28 +1,63 @@
 mod game;
 mod ui;
 
-use game::{FrameInput, Game};
+use game::{FrameInput, Game, Upgrade, map::WorldMap};
 use macroquad::prelude::*;
 
 #[macroquad::main("Palouse Plunders")]
 async fn main() {
     let mut game = Game::default();
+    let mut world = WorldMap::new(game::stage::Stage::Fields);
+    let mut scenery = world.obstacles();
+    game.select_stage(world.stage());
 
     loop {
+        if game.screen() == game::Screen::Menu {
+            use game::stage::Stage;
+            let selected = if is_key_pressed(KeyCode::Key1) {
+                Some(Stage::Fields)
+            } else if is_key_pressed(KeyCode::Key2) {
+                Some(Stage::Campus)
+            } else if is_key_pressed(KeyCode::Key3) {
+                Some(Stage::Downtown)
+            } else {
+                ui::menu_stage_click()
+            };
+            if let Some(stage) = selected {
+                world = WorldMap::new(stage);
+                scenery = world.obstacles();
+                game.select_stage(stage);
+            }
+        }
         let input = FrameInput {
-            enter: is_key_pressed(KeyCode::Enter),
+            upgrade: if is_key_pressed(KeyCode::Key1) {
+                Some(Upgrade::Damage)
+            } else if is_key_pressed(KeyCode::Key2) {
+                Some(Upgrade::AttackSpeed)
+            } else if is_key_pressed(KeyCode::Key3) {
+                Some(Upgrade::MovementSpeed)
+            } else if is_key_pressed(KeyCode::Key4) {
+                Some(Upgrade::UnlockPitchfork)
+            } else if is_key_pressed(KeyCode::Key5) {
+                Some(Upgrade::UnlockScythe)
+            } else if is_key_pressed(KeyCode::Key6) {
+                Some(Upgrade::UnlockBoomerang)
+            } else {
+                None
+            },
+            enter: is_key_pressed(KeyCode::Enter)
+                || (game.screen() == game::Screen::Menu && ui::menu_start_clicked()),
             escape: is_key_pressed(KeyCode::Escape),
             movement: vec2(
                 axis(KeyCode::D, KeyCode::Right) - axis(KeyCode::A, KeyCode::Left),
                 axis(KeyCode::S, KeyCode::Down) - axis(KeyCode::W, KeyCode::Up),
             ),
         };
-        let arena_size = vec2(screen_width(), screen_height());
-        if !game.update(input, get_frame_time(), arena_size) {
+        if !game.update_with_scenery(input, get_frame_time(), world.size(), &scenery) {
             break;
         }
 
-        ui::draw(&game);
+        ui::draw(&game, &world);
         next_frame().await;
     }
 }

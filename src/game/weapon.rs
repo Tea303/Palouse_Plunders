@@ -1,4 +1,4 @@
-use super::{enemy::Enemy, Projectile};
+use super::{Projectile, enemy::Enemy};
 use macroquad::prelude::Vec2;
 
 #[derive(Debug)]
@@ -23,6 +23,15 @@ impl Default for Weapon {
 }
 
 impl Weapon {
+    pub(super) fn upgrade_damage(&mut self) {
+        self.damage = self.damage.saturating_add(1);
+    }
+
+    pub(super) fn upgrade_attack_speed(&mut self) {
+        self.fire_interval = (self.fire_interval * 0.8).max(0.05);
+        self.cooldown = self.cooldown.min(self.fire_interval);
+    }
+
     pub fn tick(&mut self, dt: f32) {
         self.cooldown = (self.cooldown - dt).max(0.0);
     }
@@ -64,6 +73,40 @@ impl Weapon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn damage_upgrade_stacks_and_increases_projectile_damage() {
+        use crate::game::enemy::EnemyField;
+        let arena = Vec2::new(800.0, 600.0);
+        let mut enemies = EnemyField::default();
+        enemies.update(1.5, arena, arena * 0.5);
+        let origin = enemies.active()[0].position() + Vec2::new(30.0, 0.0);
+        let mut weapon = Weapon::default();
+        weapon.upgrade_damage();
+        weapon.upgrade_damage();
+        assert_eq!(weapon.damage, 3);
+        let mut shot = weapon.auto_fire(origin, enemies.active()).unwrap();
+        assert_eq!(shot.update(0.125, arena, &mut enemies), (false, true));
+        assert!(enemies.active().is_empty());
+        assert_eq!(Weapon::default().damage, 1);
+    }
+
+    #[test]
+    fn attack_speed_upgrade_shortens_interval_with_a_floor() {
+        let mut weapon = Weapon::default();
+        assert!(weapon.try_fire(Vec2::ZERO, Vec2::X).is_some());
+        weapon.upgrade_attack_speed();
+        assert!((weapon.fire_interval - 0.2).abs() < 0.001);
+        weapon.tick(0.19);
+        assert!(weapon.try_fire(Vec2::ZERO, Vec2::X).is_none());
+        weapon.tick(0.011);
+        assert!(weapon.try_fire(Vec2::ZERO, Vec2::X).is_some());
+        for _ in 0..100 {
+            weapon.upgrade_attack_speed();
+        }
+        assert_eq!(weapon.fire_interval, 0.05);
+        assert_eq!(Weapon::default().fire_interval, 0.25);
+    }
 
     #[test]
     fn projectile_applies_configured_weapon_damage_and_removes_enemy_on_overkill() {

@@ -6,9 +6,23 @@ pub enum Screen {
     Menu,
     Playing,
     Paused,
+    GameOver,
+    Victory,
+    UpgradeSelection,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Upgrade {
+    Damage,
+    AttackSpeed,
+    MovementSpeed,
+    UnlockPitchfork,
+    UnlockScythe,
+    UnlockBoomerang,
 }
 
 pub struct FrameInput {
+    pub upgrade: Option<Upgrade>,
     pub enter: bool,
     pub escape: bool,
     pub movement: Vec2,
