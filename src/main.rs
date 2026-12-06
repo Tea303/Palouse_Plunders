@@ -1,6 +1,7 @@
 mod game;
 mod ui;
 
+use macroquad::audio::*;
 use game::{FrameInput, Game, Upgrade, map::WorldMap};
 use macroquad::prelude::*;
 
@@ -8,6 +9,14 @@ use macroquad::prelude::*;
 async fn main() {
     let mut game = Game::default();
     let world = WorldMap::default();
+
+     // Game Music
+     let music = load_sound("assets/audio/song.ogg").await.unwrap();
+
+     play_sound(&music, PlaySoundParams {
+     looped: true,
+     volume: 0.5,
+     });
 
     loop {
         let input = FrameInput {
