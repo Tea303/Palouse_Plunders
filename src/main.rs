@@ -2,7 +2,7 @@ mod game;
 mod ui;
 
 use game::{
-    audio::AudioManager,
+    audio::{AudioManager, BgmTrack},
     map::WorldMap,
     FrameInput, Game, Upgrade,
 };
@@ -17,19 +17,12 @@ async fn main() {
 
     // Load audio assets once before the main loop starts
     let mut audio = AudioManager::load().await;
-    let mut bgm_playing = true;
-    audio.play_bgm();
+    audio.set_bgm(BgmTrack::Menu);
 
     loop {
 
-        //mute audio control with M key
         if is_key_pressed(KeyCode::M) {
-            if bgm_playing {
-                audio.stop_bgm();
-            } else {
-                audio.play_bgm();
-            }
-            bgm_playing = !bgm_playing;
+            audio.toggle_bgm_mute();
         }
 
         if game.screen() == game::Screen::Menu {
@@ -77,6 +70,13 @@ async fn main() {
             break;
         }
 
+        // Keep BGM synchronized with Menu vs. current Stage
+        let desired_bgm = match game.screen() {
+            Screen::Menu => BgmTrack::Menu,
+            _ => BgmTrack::Stage(world.stage()),
+        };
+        audio.set_bgm(desired_bgm);
+        
         for sfx in game.drain_sfx() {
             audio.play_sfx(sfx);
         }

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use macroquad::audio::{load_sound, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
 use macroquad::prelude::get_time;
 
-use crate::game::enemy::EnemyKind;
+use crate::game::{enemy::EnemyKind, stage::Stage};
 
 #[derive(Hash, Eq, PartialEq, Clone, Copy, Debug)]
 pub enum Sfx {
@@ -12,10 +12,18 @@ pub enum Sfx {
     PlayerDeath,
 }
 
+#[derive(Hash, Eq, PartialEq, Clone, Copy, Debug)]
+pub enum BgmTrack {
+    Menu,
+    Stage(Stage),
+}
+
 pub struct AudioManager {
     sfx: HashMap<Sfx, Sound>,
     last_played: HashMap<Sfx, f64>,
     bgm: Option<Sound>,
+    current_bgm: Option<BgmTrack>,
+    pub bgm_muted: bool,
     pub master_volume: f32,
     pub bgm_volume: f32,
     pub sfx_volume: f32,
@@ -50,12 +58,25 @@ impl AudioManager {
             }
         }
 
-        let bgm = load_sound("assets/audio/bgm.ogg").await.ok();
+        let mut bgm_tracks = HashMap::new();
+        let bgm_files = [
+            (BgmTrack::Menu, "assets/audio/bgm.ogg"),
+            (BgmTrack::Stage(Stage::Fields), "assets/audio/bgm_fields.ogg"),
+            (BgmTrack::Stage(Stage::Campus), "assets/audio/bgm_campus.ogg"),
+            (BgmTrack::Stage(Stage::Downtown), "assets/audio/bgm_downtown.ogg"),
+        ];
+
+        for (track, path) in bgm_files {
+            if let Ok(sound) = load_sound(path).await {
+                bgm_tracks.insert(track, sound);
+            }
+        }
 
         Self {
             sfx,
             last_played: HashMap::new(),
-            bgm,
+            bgm_tracks,
+            current_bgm: None,
             master_volume: 1.0,
             bgm_volume: 0.4,
             sfx_volume: 0.8,
@@ -91,21 +112,56 @@ impl AudioManager {
         }
     }
 
-    pub fn play_bgm(&self) {
-        if let Some(sound) = &self.bgm {
-            play_sound(
-                sound,
-                PlaySoundParams {
-                    looped: true,
-                    volume: (self.master_volume * self.bgm_volume).clamp(0.0, 1.0),
-                },
-            );
+    /// Switches to the desired BGM track only if it differs from what is currently playing.
+    /// Falls back to `BgmTrack::Menu` if a stage's `.ogg` file has not been added yet.
+    pub fn set_bgm(&mut self, requested: BgmTrack) {
+        let resolved = if self.bgm_tracks.contains_key(&requested) {
+            requested
+        } else {
+            BgmTrack::Menu
+        };
+
+        if self.current_bgm == Some(resolved) {
+            return;
         }
+
+        if let Some(prev) = self.current_bgm.take() {
+            if let Some(sound) = self.bgm_tracks.get(&prev) {
+                stop_sound(sound);
+            }
+        }
+
+        if !self.bgm_muted {
+            if let Some(sound) = self.bgm_tracks.get(&resolved) {
+                play_sound(
+                    sound,
+                    PlaySoundParams {
+                        looped: true,
+                        volume: (self.master_volume * self.bgm_volume).clamp(0.0, 1.0),
+                    },
+                );
+            }
+        }
+
+        self.current_bgm = Some(resolved);
     }
 
-    pub fn stop_bgm(&self) {
-        if let Some(sound) = &self.bgm {
-            stop_sound(sound);
+    pub fn toggle_bgm_mute(&mut self) {
+        self.bgm_muted = !self.bgm_muted;
+        if let Some(track) = self.current_bgm {
+            if let Some(sound) = self.bgm_tracks.get(&track) {
+                if self.bgm_muted {
+                    stop_sound(sound);
+                } else {
+                    play_sound(
+                        sound,
+                        PlaySoundParams {
+                            looped: true,
+                            volume: (self.master_volume * self.bgm_volume).clamp(0.0, 1.0),
+                        },
+                    );
+                }
+            }
         }
     }
 

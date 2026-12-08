@@ -2,7 +2,7 @@ use super::enemy::EnemyKind;
 use super::environment::{Scenery, SceneryKind};
 use macroquad::prelude::{Rect, Vec2, vec2};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Stage {
     Fields,
     Campus,
