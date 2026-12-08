@@ -30,6 +30,30 @@ impl Stage {
             Self::Downtown => DOWNTOWN_PAVEMENT,
         }
     }
+    pub fn is_vehicle_lane(self, index: usize) -> bool {
+        match self {
+            Self::Fields => false,
+            Self::Campus => !matches!(index, 2..=5),
+            Self::Downtown => index != 9,
+        }
+    }
+    pub fn street_prop_clear(self, p: Vec2, margin: f32) -> bool {
+        let footprint = Rect::new(p.x - margin, p.y - margin, 2. * margin, 2. * margin);
+        footprint.x >= 0.
+            && footprint.y >= 0.
+            && footprint.x + footprint.w <= 3200.
+            && footprint.y + footprint.h <= 2400.
+            && self
+                .pavement()
+                .iter()
+                .enumerate()
+                .all(|(i, r)| !self.is_vehicle_lane(i) || !intersects(*r, footprint))
+            && self
+                .landmarks()
+                .iter()
+                .all(|l| !intersects(l.bounds, footprint))
+            && (self != Self::Downtown || RIVER_BLOCKS.iter().all(|r| !intersects(*r, footprint)))
+    }
     pub fn regular(self, wave: u32, n: usize) -> EnemyKind {
         use EnemyKind::*;
         let roster: &[EnemyKind] = match self {
@@ -459,7 +483,7 @@ const CAMPUS: &[Landmark] = &[
 ];
 const CAMPUS_PAVEMENT: &[Rect] = &[
     rect(37.1, 454.3, 65.7, 1157.1),
-    rect(114.3, 1571.4, 1760.0, 68.6),
+    rect(114.3, 1596.0, 1760.0, 44.0),
     rect(1042.9, 971.4, 1417.1, 85.7),
     rect(1054.3, 634.3, 85.7, 331.4),
     rect(942.9, 857.1, 111.4, 108.6),
@@ -467,13 +491,13 @@ const CAMPUS_PAVEMENT: &[Rect] = &[
     rect(2580.0, 814.3, 74.3, 500.0),
     rect(2628.6, 897.1, 571.4, 71.4),
     rect(2457.1, 1265.7, 174.3, 77.1),
-    rect(2300.0, 1325.7, 157.1, 111.4),
+    rect(2300.0, 1337.0, 157.1, 100.1),
     rect(2122.9, 1437.1, 177.1, 125.7),
     rect(1922.9, 1562.9, 200.0, 137.1),
-    rect(1700.0, 1700.0, 222.9, 145.7),
+    rect(1735.0, 1700.0, 187.9, 145.7),
     rect(1471.4, 1845.7, 228.6, 137.1),
     rect(1271.4, 1982.9, 200.0, 151.4),
-    rect(0.0, 2088.6, 1311.4, 71.4),
+    rect(0.0, 2098.0, 1311.4, 62.0),
 ];
 const DOWNTOWN: &[Landmark] = &[
     mark(
@@ -620,9 +644,9 @@ const DOWNTOWN_PAVEMENT: &[Rect] = &[
     rect(2093.1, 909.3, 93.9, 875.5),
     rect(664.2, 1774.7, 1747.6, 100.6),
     rect(2874.6, 1083.7, 117.4, 201.3),
-    rect(2720.3, 1251.5, 154.3, 167.7),
-    rect(2616.4, 1419.2, 107.3, 154.3),
-    rect(2478.8, 1573.5, 137.5, 211.3),
+    rect(2790.0, 1251.5, 85.0, 167.7),
+    rect(2790.0, 1419.2, 85.0, 334.3),
+    rect(2411.8, 1753.5, 463.2, 100.0),
     rect(670.9, 583.9, 868.8, 87.2),
 ];
 pub const RIVER_BLOCKS: &[Rect] = &[
@@ -812,6 +836,21 @@ fn palouse_v021_scaled_map_matches_collision_and_clear_start() {
                 ),
                 start
             ));
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn palouse_v024_vehicle_lanes_clear_of_buildings() {
+    for stage in [Stage::Campus, Stage::Downtown] {
+        for (i, r) in stage.pavement().iter().enumerate() {
+            if !stage.is_vehicle_lane(i) {
+                continue;
+            }
+            for l in stage.landmarks() {
+                assert!(!intersects(*r, l.bounds), "{:?}: {}", stage, l.name);
+            }
         }
     }
 }

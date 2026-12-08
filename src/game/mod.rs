@@ -31,6 +31,8 @@ pub enum CompanionKind {
     None,
     Fox,
     Butch,
+    CrimsonHawk,
+    CougarCub,
 }
 impl CompanionKind {
     pub fn name(self) -> &'static str {
@@ -38,6 +40,8 @@ impl CompanionKind {
             Self::None => "None",
             Self::Fox => "Pullman Fox",
             Self::Butch => "Butch",
+            Self::CrimsonHawk => "Crimson Hawk",
+            Self::CougarCub => "Cougar Cub",
         }
     }
 }
@@ -66,6 +70,20 @@ impl CompanionStats {
                 radius: 75. + n as f32 * 2.5,
                 slow: (0.85 - n as f32 * 0.012).max(0.65),
                 slow_time: 0.9 + n as f32 * 0.035,
+            },
+            CompanionKind::CrimsonHawk => Self {
+                damage: 5 + (n / 2) as u16,
+                cooldown: (2.5 - n as f32 * 0.06).max(1.6),
+                radius: 205.,
+                slow: 1.,
+                slow_time: 0.,
+            },
+            CompanionKind::CougarCub => Self {
+                damage: 5 + (n / 3) as u16,
+                cooldown: (3.8 - n as f32 * 0.07).max(2.6),
+                radius: 88. + n as f32 * 2.,
+                slow: 0.65,
+                slow_time: 1.15,
             },
             CompanionKind::None => Self {
                 damage: 0,
@@ -259,6 +277,12 @@ impl Companion {
             }
             if kind == CompanionKind::Fox {
                 self.pounce = Some((id, 0.38));
+            } else if kind == CompanionKind::CrimsonHawk {
+                self.cooldown = stats.cooldown;
+                self.effect_center = p;
+                self.effect_heading = self.heading;
+                self.effect_left = 0.45;
+                return enemies.companion_strike(id, stats.damage);
             } else {
                 self.cooldown = stats.cooldown;
                 self.impact();
@@ -278,10 +302,30 @@ impl Companion {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct HealthPack {
+    pub position: Vec2,
+    pub remaining: f32,
+}
+#[derive(Debug, Clone, Copy)]
+pub struct HealthFeedback {
+    pub amount: u16,
+    pub healing: bool,
+    pub remaining: f32,
+}
+const PACK_HEAL: u16 = 20;
+const PACK_LIFETIME: f32 = 75.;
 #[derive(Debug, Default)]
 pub struct Game {
+    health_packs: Vec<HealthPack>,
+    regeneration_level: u8,
+    regeneration_elapsed: f32,
+    health_feedback: Option<HealthFeedback>,
     companion_choice: CompanionKind,
     companion: Companion,
+    player_heading: Vec2,
+    player_stride: f32,
+    player_moving: bool,
     manual_aim: Option<Vec2>,
 
     palouse_loadout: arsenal::PalouseLoadout,
@@ -311,6 +355,9 @@ pub struct Game {
 }
 
 impl Game {
+    pub fn player_pose(&self) -> (Vec2, f32, bool) {
+        (self.player_heading, self.player_stride, self.player_moving)
+    }
     pub fn companion_kind(&self) -> CompanionKind {
         self.companion_choice
     }
@@ -326,7 +373,91 @@ impl Game {
         }
     }
     pub fn run_seconds(&self) -> f32 {
-        self.enemies.run_seconds() as f32
+        if self.screen == Screen::Menu {
+            self.enemies.selected_minutes() as f32 * 60.
+        } else {
+            self.enemies.run_seconds() as f32
+        }
+    }
+    pub fn can_continue(&self) -> bool {
+        self.screen == Screen::Victory && self.enemies.can_extend()
+    }
+    pub fn continue_five_minutes(&mut self) -> bool {
+        if !self.can_continue() || !self.enemies.extend_five() {
+            return false;
+        }
+        self.screen = Screen::Playing;
+        true
+    }
+    pub fn healing_enemy(&self, id: usize) -> bool {
+        self.enemies.healing_enemy(id)
+    }
+    pub fn regeneration_level(&self) -> u8 {
+        self.regeneration_level
+    }
+    fn tick_regeneration(&mut self, dt: f32) {
+        if self.regeneration_level == 0 || self.player.health() == 0 {
+            return;
+        }
+        if self.player.health() >= Player::MAX_HEALTH {
+            self.regeneration_elapsed = 0.;
+            return;
+        }
+        self.regeneration_elapsed += dt.max(0.);
+        let interval = match self.regeneration_level {
+            1 => 8.,
+            2 => 6.,
+            _ => 4.,
+        };
+        while self.regeneration_elapsed >= interval && self.player.health() < Player::MAX_HEALTH {
+            self.regeneration_elapsed -= interval;
+            let healed = self.player.heal(2);
+            if healed > 0 {
+                self.health_feedback = Some(HealthFeedback {
+                    amount: healed,
+                    healing: true,
+                    remaining: 0.95,
+                });
+            }
+        }
+    }
+    pub fn health_packs(&self) -> &[HealthPack] {
+        &self.health_packs
+    }
+    pub fn health_feedback(&self) -> Option<HealthFeedback> {
+        self.health_feedback
+    }
+    fn tick_health_packs(&mut self, dt: f32, _arena: Vec2, _scenery: &[environment::Scenery]) {
+        let dt = dt.max(0.);
+        for pack in &mut self.health_packs {
+            pack.remaining -= dt;
+        }
+        self.health_packs.retain(|p| p.remaining > 0.);
+        // Full-health players leave supplies for later; fatal damage cannot be reversed.
+        if self.player.health() > 0 && self.player.health() < Player::MAX_HEALTH {
+            if let Some(i) = self
+                .health_packs
+                .iter()
+                .position(|p| p.position.distance(self.player.position) <= PLAYER_RADIUS + 14.)
+            {
+                self.health_packs.swap_remove(i);
+                let healed = self.player.heal(PACK_HEAL);
+                if healed > 0 {
+                    self.health_feedback = Some(HealthFeedback {
+                        amount: healed,
+                        healing: true,
+                        remaining: 0.95,
+                    });
+                }
+            }
+        }
+        for position in self.enemies.take_healing_drops() {
+            self.health_packs.push(HealthPack {
+                position,
+                remaining: PACK_LIFETIME,
+            });
+        }
+        self.enemies.mark_healing_enemies(dt);
     }
     pub fn select_minutes(&mut self, minutes: u32) {
         if self.screen == Screen::Menu {
@@ -353,7 +484,7 @@ impl Game {
     fn palouse_is_weapon_choice(upgrade: Upgrade) -> bool {
         !matches!(
             upgrade,
-            Upgrade::Damage | Upgrade::AttackSpeed | Upgrade::MovementSpeed
+            Upgrade::Damage | Upgrade::AttackSpeed | Upgrade::MovementSpeed | Upgrade::Regeneration
         )
     }
     pub fn palouse_weapon_slot_available(&self, upgrade: Upgrade) -> bool {
@@ -500,6 +631,20 @@ impl Game {
         if self.pending_upgrades == 0 {
             return;
         }
+        // Replacing the equipped melee costs one choice and starts the new weapon at level 1.
+        // Its old effects and cooldown are cleared so a swap cannot grant extra attacks.
+        if let Upgrade::PalouseAbility(id) = upgrade {
+            if let Some(old) = self.palouse_loadout.replace_melee(id as usize) {
+                self.palouse_bought_abilities
+                    .retain(|u| *u != Upgrade::PalouseAbility(old as u8));
+                self.palouse_bought_abilities.push(upgrade);
+                self.pending_upgrades -= 1;
+                if self.pending_upgrades == 0 {
+                    self.screen = Screen::Playing;
+                }
+                return;
+            }
+        }
         if !self.palouse_weapon_slot_available(upgrade) {
             return;
         }
@@ -515,6 +660,12 @@ impl Game {
                 if !self.arsenal.palouse_upgrade_frost() {
                     return;
                 }
+            }
+            Upgrade::Regeneration => {
+                if self.regeneration_level >= 3 {
+                    return;
+                }
+                self.regeneration_level += 1;
             }
             Upgrade::Damage => {
                 if self.damage_upgrades >= MAX_DAMAGE_UPGRADES {
@@ -587,7 +738,7 @@ impl Game {
                 self.death_real = 0.;
                 self.death_world = 0.;
                 let stage = self.enemies.stage();
-                let minutes = (self.enemies.run_seconds() / 60.) as u32;
+                let minutes = self.enemies.selected_minutes();
                 self.enemies = EnemyField::default();
                 self.enemies.set_run_minutes(minutes);
                 self.enemies.set_stage(stage);
@@ -604,6 +755,13 @@ impl Game {
                 self.weapon = Weapon::default();
                 self.arsenal = arsenal::Arsenal::default();
                 self.palouse_loadout = arsenal::PalouseLoadout::default();
+                self.health_packs.clear();
+                self.health_feedback = None;
+                self.regeneration_level = 0;
+                self.regeneration_elapsed = 0.;
+                self.player_heading = Vec2::Y;
+                self.player_stride = 0.;
+                self.player_moving = false;
                 self.player = Player::default();
                 self.player.position =
                     stage.map_or(arena_size * 0.5, |s| s.spawn_point(arena_size));
@@ -613,11 +771,25 @@ impl Game {
             Screen::Menu if input.escape => return false,
             Screen::Playing if input.escape => self.screen = Screen::Paused,
             Screen::Playing => {
+                if let Some(fx) = &mut self.health_feedback {
+                    fx.remaining -= delta_time.max(0.);
+                }
+                if self.health_feedback.is_some_and(|fx| fx.remaining <= 0.) {
+                    self.health_feedback = None;
+                }
                 let hp_before = self.player.health();
                 self.shake_timer = (self.shake_timer - delta_time.max(0.0)).max(0.0);
                 self.enemies.tick_damage_numbers(delta_time);
+                let player_before = self.player.position;
                 self.player
                     .move_in_with_scenery(input.movement, delta_time, arena_size, scenery);
+                let travel = self.player.position - player_before;
+                self.player_moving = travel.length_squared() > 0.001;
+                if self.player_moving {
+                    self.player_heading = travel.normalize_or_zero();
+                    self.player_stride =
+                        (self.player_stride + travel.length() * 0.24) % std::f32::consts::TAU;
+                }
                 let player_position = self.player.position;
                 self.enemies
                     .update_with_scenery(delta_time, arena_size, player_position, scenery);
@@ -646,7 +818,20 @@ impl Game {
                 {
                     self.player.receive_special_hit(
                         enemy_attacks::EnemyHit {
-                            damage: 20,
+                            damage: if self.enemies.stage().is_some() {
+                                if self.enemies.active().iter().any(|e| {
+                                    e.kind().is_boss()
+                                        && e.health().fraction() <= 0.5
+                                        && e.position().distance(self.player.position)
+                                            <= e.kind().radius() + PLAYER_RADIUS
+                                }) {
+                                    16
+                                } else {
+                                    10
+                                }
+                            } else {
+                                20
+                            },
                             slow: 0.0,
                             knockback: Vec2::ZERO,
                         },
@@ -676,6 +861,11 @@ impl Game {
 
                 let lost = hp_before.saturating_sub(self.player.health());
                 if lost > 0 {
+                    self.health_feedback = Some(HealthFeedback {
+                        amount: lost,
+                        healing: false,
+                        remaining: 0.85,
+                    });
                     self.shake_timer = 0.24;
                     self.shake_strength = (3.0 + f32::from(lost) * 0.22).min(8.0);
                 }
@@ -686,10 +876,12 @@ impl Game {
                     self.screen = Screen::GameOver;
                     return true;
                 }
-                if self.enemies.victory_ready() {
+                if self.enemies.victory_ready() && !self.enemies.magnet_pending() {
                     self.screen = Screen::Victory;
                     return true;
                 }
+                self.tick_health_packs(delta_time, arena_size, scenery);
+                self.tick_regeneration(delta_time);
                 self.enemies.attract_experience(player_position, delta_time);
                 let collected = self
                     .enemies
@@ -728,7 +920,7 @@ impl Game {
                     &mut self.enemies,
                     scenery,
                 );
-                if self.enemies.victory_ready() {
+                if self.enemies.victory_ready() && !self.enemies.magnet_pending() {
                     self.screen = Screen::Victory;
                 }
             }
@@ -1397,7 +1589,12 @@ mod companion_tests {
     };
     #[test]
     fn companion_scaling_has_bounded_damage_and_cooldowns() {
-        for kind in [CompanionKind::Fox, CompanionKind::Butch] {
+        for kind in [
+            CompanionKind::Fox,
+            CompanionKind::Butch,
+            CompanionKind::CrimsonHawk,
+            CompanionKind::CougarCub,
+        ] {
             let low = CompanionStats::for_level(kind, 1);
             let high = CompanionStats::for_level(kind, 15);
             let capped = CompanionStats::for_level(kind, u32::MAX);
@@ -1466,4 +1663,102 @@ mod palouse_v021_death_tests {
         assert_eq!(g.defeated(), 8);
         assert_eq!(g.experience(), 19);
     }
+}
+
+#[cfg(test)]
+mod palouse_v023_tests {
+    use super::*;
+    #[test]
+    fn extension_preserves_run_state_and_restarts_waves() {
+        let mut g = Game::default();
+        let arena = Vec2::new(800., 600.);
+        g.select_minutes(5);
+        g.update(
+            FrameInput {
+                upgrade: None,
+                enter: true,
+                escape: false,
+                movement: Vec2::ZERO,
+            },
+            0.,
+            arena,
+        );
+        g.enemies.update(300., arena, arena * 0.5);
+        for _ in 0..3 {
+            g.enemies.damage_area(arena * 0.5, 100000., u16::MAX);
+            g.enemies.collect_experience(arena * 0.5, 100000.);
+            g.enemies.update(0., arena, arena * 0.5);
+        }
+        assert!(g.enemies.victory_ready());
+        g.screen = Screen::Victory;
+        g.elapsed = 300.;
+        g.experience = 75;
+        g.defeated = 42;
+        assert!(g.palouse_loadout.buy(10));
+        g.player.update_contact(true, 0.);
+        assert!(g.continue_five_minutes());
+        assert_eq!(g.screen, Screen::Playing);
+        assert_eq!(g.run_seconds(), 600.);
+        assert_eq!(g.elapsed(), 300.);
+        assert_eq!(g.experience(), 75);
+        assert_eq!(g.defeated(), 42);
+        assert_eq!(g.player_health(), 90);
+        assert_eq!(g.palouse_loadout.level(10), 1);
+        assert!(!g.continue_five_minutes());
+        g.enemies.update(2., arena, arena * 0.5);
+        assert!(!g.enemies.active().is_empty());
+    }
+    #[test]
+    fn health_pickups_heal_once_and_never_overheal() {
+        let mut g = Game::default();
+        let arena = Vec2::splat(800.);
+        g.player.position = arena * 0.5;
+        g.player.update_contact(true, 0.);
+        g.health_packs.push(HealthPack {
+            position: g.player.position,
+            remaining: 60.,
+        });
+        g.tick_health_packs(0., arena, &[]);
+        assert_eq!(g.player_health(), 100);
+        assert!(g.health_packs().is_empty());
+        assert_eq!(g.health_feedback().unwrap().amount, 10);
+        g.health_packs.push(HealthPack {
+            position: g.player.position,
+            remaining: 60.,
+        });
+        g.tick_health_packs(0., arena, &[]);
+        assert_eq!(g.health_packs().len(), 1);
+        g.tick_health_packs(61., arena, &[]);
+        assert!(g.health_packs().is_empty());
+    }
+    #[test]
+    fn regeneration_is_capped_and_uses_no_weapon_slots() {
+        let mut g = Game::default();
+        g.pending_upgrades = 5;
+        for _ in 0..4 {
+            g.choose_upgrade(Upgrade::Regeneration);
+        }
+        assert_eq!(g.regeneration_level(), 3);
+        assert_eq!(g.pending_upgrades, 2);
+        assert_eq!(g.palouse_ability_count(), 0);
+        g.player.update_contact(true, 0.);
+        g.tick_regeneration(4.);
+        assert_eq!(g.player_health(), 92);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn palouse_v024_shop_melee_swap_costs_one_choice() {
+    let mut g = Game::default();
+    g.pending_upgrades = 5;
+    for id in [0, 6, 10, 9] {
+        g.choose_upgrade(Upgrade::PalouseAbility(id));
+    }
+    assert_eq!(g.palouse_ability_count(), 3);
+    assert_eq!(g.pending_upgrades, 1);
+    assert_eq!(g.palouse_loadout.level(9), 1);
+    assert_eq!(g.palouse_loadout.level(10), 0);
+    g.choose_upgrade(Upgrade::PalouseAbility(2));
+    assert_eq!(g.pending_upgrades, 1);
 }

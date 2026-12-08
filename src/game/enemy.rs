@@ -467,9 +467,9 @@ impl Enemy for WaveEnemy {
 
     fn palouse_slow(&mut self, factor: f32, duration: f32) {
         let factor = if self.kind.is_boss() {
-            factor.max(0.8)
+            0.20 + 0.80 * factor.clamp(0., 1.)
         } else {
-            factor
+            factor.clamp(0., 1.)
         };
         self.palouse_slow_factor = if self.palouse_slow_left > 0.0 {
             self.palouse_slow_factor.min(factor)
@@ -620,7 +620,12 @@ fn regular_kind(elapsed: f64, n: usize) -> EnemyKind {
 #[derive(Debug)]
 pub struct EnemyField {
     run_seconds: f64,
+    extended_run: bool,
     poofs: Vec<(Vec2, f32)>,
+    healing_ids: Vec<usize>,
+    healing_drops: Vec<Vec2>,
+    healing_cooldown: f32,
+    global_magnet: bool,
 
     palouse_pending_bosses: std::collections::VecDeque<(Vec2, u32)>,
     palouse_requested_bosses: Vec<u32>,
@@ -641,7 +646,12 @@ impl Default for EnemyField {
     fn default() -> Self {
         Self {
             run_seconds: RUN_SECONDS,
+            extended_run: false,
             poofs: Vec::new(),
+            healing_ids: Vec::new(),
+            healing_drops: Vec::new(),
+            healing_cooldown: 0.,
+            global_magnet: false,
 
             palouse_pending_bosses: std::collections::VecDeque::new(),
             palouse_requested_bosses: Vec::new(),
@@ -667,7 +677,57 @@ impl EnemyField {
     pub(super) fn set_run_minutes(&mut self, minutes: u32) {
         if matches!(minutes, 5 | 10 | 15) {
             self.run_seconds = minutes as f64 * 60.;
+            self.extended_run = false;
         }
+    }
+    pub(super) fn selected_minutes(&self) -> u32 {
+        if self.extended_run {
+            5
+        } else {
+            (self.run_seconds / 60.) as u32
+        }
+    }
+    pub(super) fn can_extend(&self) -> bool {
+        !self.extended_run && self.run_seconds == 300. && self.victory_ready()
+    }
+    pub(super) fn extend_five(&mut self) -> bool {
+        if !self.can_extend() {
+            return false;
+        }
+        self.run_seconds = 600.;
+        self.extended_run = true;
+        self.palouse_requested_bosses.clear();
+        self.next_spawn = self.elapsed + spawn_interval(self.elapsed);
+        self.hostile_shots.clear();
+        self.pending_hit = None;
+        true
+    }
+    pub(super) fn healing_enemy(&self, id: usize) -> bool {
+        self.healing_ids.contains(&id)
+    }
+    pub(super) fn take_healing_drops(&mut self) -> Vec<Vec2> {
+        std::mem::take(&mut self.healing_drops)
+    }
+    pub(super) fn mark_healing_enemies(&mut self, dt: f32) {
+        self.healing_ids
+            .retain(|id| self.active.iter().any(|e| e.identity() == *id));
+        self.healing_cooldown = (self.healing_cooldown - dt.max(0.)).max(0.);
+        if self.stage.is_none() || self.healing_cooldown > 0. || self.elapsed >= self.run_seconds {
+            return;
+        }
+        let mut choices: Vec<_> = self
+            .active
+            .iter()
+            .filter(|e| !e.kind().is_boss() && !self.healing_ids.contains(&e.identity()))
+            .map(|e| e.identity())
+            .collect();
+        while self.healing_ids.len() < 2 && !choices.is_empty() {
+            let i = macroquad::rand::gen_range(0, choices.len());
+            self.healing_ids.push(choices.swap_remove(i));
+        }
+    }
+    pub(super) fn magnet_pending(&self) -> bool {
+        self.global_magnet && !self.experience_gems.is_empty()
     }
     pub(super) fn pending_bosses(&self) -> usize {
         self.palouse_pending_bosses.len()
@@ -846,6 +906,9 @@ impl EnemyField {
     }
 
     pub(super) fn age_experience(&mut self, dt: f32) {
+        if self.global_magnet {
+            return;
+        }
         let dt = dt.max(0.0);
         for gem in &mut self.experience_gems {
             gem.remaining -= dt;
@@ -855,11 +918,15 @@ impl EnemyField {
     pub(super) fn attract_experience(&mut self, position: Vec2, seconds: f32) {
         const MAGNET_RADIUS: f32 = 55.0;
         const MAGNET_SPEED: f32 = 260.0;
-        let max_step = MAGNET_SPEED * seconds.max(0.0);
+        let max_step = (if self.global_magnet {
+            1250.
+        } else {
+            MAGNET_SPEED
+        }) * seconds.max(0.0);
         for gem in &mut self.experience_gems {
             let offset = position - gem.position;
             let distance = offset.length();
-            if distance > 0.0 && distance <= MAGNET_RADIUS {
+            if distance > 0.0 && (self.global_magnet || distance <= MAGNET_RADIUS) {
                 gem.position += offset * (max_step.min(distance) / distance);
             }
         }
@@ -876,6 +943,9 @@ impl EnemyField {
                 true
             }
         });
+        if self.experience_gems.is_empty() {
+            self.global_magnet = false;
+        }
         collected
     }
 
@@ -956,6 +1026,15 @@ impl EnemyField {
             });
         }
         if defeated {
+            let id = enemy.identity();
+            if let Some(i) = self.healing_ids.iter().position(|x| *x == id) {
+                self.healing_ids.swap_remove(i);
+                self.healing_drops.push(position);
+                self.healing_cooldown = 25.;
+            }
+            if boss && self.stage.is_some() {
+                self.global_magnet = true;
+            }
             self.active.remove(index);
             self.experience_gems
                 .push(ExperienceGem::new(position, value));
@@ -986,9 +1065,11 @@ impl EnemyField {
         let raw_end = self.elapsed + f64::from(dt) * clock_rate;
         let end = raw_end.min(self.run_seconds);
         // Milestones scale with the selected duration, but retain the boss roster IDs.
+        let start = if self.extended_run { 300. } else { 0. };
+        let duration = self.run_seconds - start;
         let schedule = [
-            (self.run_seconds * 0.30, 3u32),
-            (self.run_seconds * 0.60, 6u32),
+            (start + duration * 0.30, 3u32),
+            (start + duration * 0.60, 6u32),
             (self.run_seconds, 10u32),
         ];
         while self.elapsed < end {
@@ -1171,6 +1252,9 @@ impl EnemyField {
             health,
             speed * if self.stage.is_some() { 1.15 } else { 1.0 },
         );
+        if self.stage.is_some() {
+            enemy.brain.palouse_role(false);
+        }
         enemy.identity = usize::MAX - minute as usize;
         enemy.spawn_wave = self.wave();
         self.active.push(Box::new(enemy));
@@ -1672,8 +1756,67 @@ mod palouse_v021_status_tests {
         let boss = vec2(60., 0.);
         let before = field.active[1].position();
         field.advance_all(vec2(1600., 0.), 0.2, &[]);
-        assert!(field.active[1].position().distance(before) >= 15.0);
+        assert!((field.active[1].position().distance(before) - 9.6).abs() < 0.15);
         assert!(field.active[0].position().x < 46.0);
         assert!(boss.x == 60.);
+    }
+}
+
+#[cfg(test)]
+mod palouse_v024_rewards_tests {
+    use super::*;
+    #[test]
+    fn marked_enemy_drops_health_only_on_death() {
+        let mut f = EnemyField::default();
+        f.stage = Some(super::super::stage::Stage::Fields);
+        for i in 1..=3 {
+            let mut e = WaveEnemy::new(EnemyKind::Squirrel, vec2(i as f32 * 100., 0.), 100, 80.);
+            e.identity = i;
+            f.active.push(Box::new(e));
+        }
+        f.mark_healing_enemies(0.);
+        assert_eq!(f.healing_ids.len(), 2);
+        let id = f.healing_ids[0];
+        assert_eq!(f.companion_strike(id, 1), 0);
+        assert!(f.take_healing_drops().is_empty());
+        assert_eq!(f.companion_strike(id, u16::MAX), 1);
+        assert_eq!(f.take_healing_drops().len(), 1);
+        assert!(!f.healing_enemy(id));
+    }
+    #[test]
+    fn global_magnet_reaches_distant_gems() {
+        let mut f = EnemyField::default();
+        f.experience_gems
+            .push(ExperienceGem::new(vec2(2000., 0.), 5));
+        f.global_magnet = true;
+        f.age_experience(100.);
+        f.attract_experience(Vec2::ZERO, 2.);
+        assert_eq!(f.collect_experience(Vec2::ZERO, 13.), 5);
+        assert!(!f.magnet_pending());
+    }
+}
+
+#[cfg(test)]
+mod palouse_v024_boss_frost_tests {
+    use super::*;
+    #[test]
+    fn frost_reduces_pursuit_for_every_boss() {
+        for stage in [
+            super::super::stage::Stage::Campus,
+            super::super::stage::Stage::Downtown,
+            super::super::stage::Stage::Fields,
+        ] {
+            for minute in [3, 6, 10] {
+                let k = stage.boss(minute).unwrap();
+                let mut normal = WaveEnemy::new(k, Vec2::ZERO, 1000, 100.);
+                let mut chilled = WaveEnemy::new(k, Vec2::ZERO, 1000, 100.);
+                let mut shots = Vec::new();
+                let mut hit = None;
+                chilled.palouse_slow(0.30, 1.5);
+                normal.combat_step(vec2(2000., 0.), 0.25, &[], &mut shots, &mut hit);
+                chilled.combat_step(vec2(2000., 0.), 0.25, &[], &mut shots, &mut hit);
+                assert!(chilled.position().x < normal.position().x * 0.55, "{:?}", k);
+            }
+        }
     }
 }

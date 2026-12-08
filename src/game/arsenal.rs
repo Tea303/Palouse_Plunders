@@ -439,7 +439,7 @@ pub struct PalouseAbilitySpec {
     pub cooldown: f32,
     pub damage: u16,
 }
-pub const PALOUSE_ABILITIES: [PalouseAbilitySpec; 12] = [
+pub const PALOUSE_ABILITIES: [PalouseAbilitySpec; 16] = [
     PalouseAbilitySpec {
         name: "Seed Mortar",
         key: "4",
@@ -548,6 +548,42 @@ pub const PALOUSE_ABILITIES: [PalouseAbilitySpec; 12] = [
         cooldown: 0.95,
         damage: 6,
     },
+    PalouseAbilitySpec {
+        name: "Crimson Hammer",
+        key: "V",
+        detail: "Heavy radial shockwave",
+        range: 185.,
+        radius: 185.,
+        cooldown: 2.9,
+        damage: 19,
+    },
+    PalouseAbilitySpec {
+        name: "Static Ring",
+        key: "T",
+        detail: "Electric pulse and slow",
+        range: 190.,
+        radius: 190.,
+        cooldown: 3.6,
+        damage: 9,
+    },
+    PalouseAbilitySpec {
+        name: "Wheat Whirl",
+        key: "Y",
+        detail: "Spinning harvest slash",
+        range: 170.,
+        radius: 170.,
+        cooldown: 1.6,
+        damage: 10,
+    },
+    PalouseAbilitySpec {
+        name: "Ember Burst",
+        key: "U",
+        detail: "Expanding fire ring",
+        range: 200.,
+        radius: 200.,
+        cooldown: 3.1,
+        damage: 15,
+    },
 ];
 #[derive(Debug, Clone, Copy)]
 pub struct PalouseAbilityFx {
@@ -575,8 +611,8 @@ impl PalouseAbilityFx {
 }
 #[derive(Debug, Default)]
 pub struct PalouseLoadout {
-    levels: [u8; 12],
-    cooldown: [f32; 12],
+    levels: [u8; 16],
+    cooldown: [f32; 16],
     effects: Vec<PalouseAbilityFx>,
 }
 impl PalouseLoadout {
@@ -596,7 +632,7 @@ impl PalouseLoadout {
         self.levels[8..].iter().filter(|&&n| n > 0).count()
     }
     pub fn can_buy(&self, id: usize) -> bool {
-        id < 12
+        id < 16
             && self.level(id) < 3
             && (self.level(id) > 0
                 || if id < 8 {
@@ -604,6 +640,24 @@ impl PalouseLoadout {
                 } else {
                     self.melee_count() < 1
                 })
+    }
+    pub fn can_replace_melee(&self, id: usize) -> bool {
+        (8..16).contains(&id) && self.level(id) == 0 && self.melee_count() == 1
+    }
+    pub fn can_choose(&self, id: usize) -> bool {
+        self.can_buy(id) || self.can_replace_melee(id)
+    }
+    pub(super) fn replace_melee(&mut self, id: usize) -> Option<usize> {
+        if !self.can_replace_melee(id) {
+            return None;
+        }
+        let old = (8..16).find(|&i| self.level(i) > 0)?;
+        self.levels[old] = 0;
+        self.cooldown[old] = 0.;
+        self.effects.retain(|fx| fx.id != old);
+        self.levels[id] = 1;
+        self.cooldown[id] = PALOUSE_ABILITIES[id].cooldown;
+        Some(old)
     }
     pub(super) fn buy(&mut self, id: usize) -> bool {
         if !self.can_buy(id) {
@@ -678,10 +732,12 @@ impl PalouseLoadout {
             0.53 - 0.06 * (fx.level - 1) as f32
         } else if fx.id == 10 {
             0.45 - 0.075 * (fx.level - 1) as f32
+        } else if fx.id == 13 {
+            0.62 - 0.06 * (fx.level - 1) as f32
         } else {
             1.
         };
-        let dur = if fx.id == 6 || fx.id == 10 {
+        let dur = if fx.id == 6 || fx.id == 10 || fx.id == 13 {
             1.4 + 0.25 * (fx.level - 1) as f32
         } else {
             0.
@@ -835,7 +891,7 @@ mod palouse_loadout_v017_tests {
     #[test]
     fn exact_catalog_and_three_slots() {
         let mut a = PalouseLoadout::default();
-        assert_eq!(PALOUSE_ABILITIES.len(), 12);
+        assert_eq!(PALOUSE_ABILITIES.len(), 16);
         for i in [0, 6, 10] {
             assert!(a.buy(i));
         }
@@ -880,4 +936,34 @@ mod palouse_loadout_v017_tests {
         f.age = 1.;
         assert!((f.position().x - 100.).abs() < 0.001);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn palouse_v024_melee_replacement_keeps_ranged_and_removes_old_effects() {
+    let mut a = PalouseLoadout::default();
+    for id in [0, 6, 10, 10] {
+        assert!(a.buy(id));
+    }
+    assert!(a.can_choose(9));
+    assert!(!a.can_choose(2));
+    assert_eq!(a.replace_melee(9), Some(10));
+    assert_eq!(a.level(10), 0);
+    assert_eq!(a.level(9), 1);
+    assert_eq!(a.ranged_count(), 2);
+    assert_eq!(a.melee_count(), 1);
+    assert!(a.ready_in(9) > 0.);
+}
+
+#[cfg(test)]
+#[test]
+fn palouse_v024_new_melees_share_the_same_slot() {
+    let mut a = PalouseLoadout::default();
+    assert!(a.buy(12));
+    for id in 13..16 {
+        assert!(!a.buy(id));
+        assert!(a.replace_melee(id).is_some());
+        assert_eq!(a.melee_count(), 1);
+    }
+    assert_eq!(a.level(15), 1);
 }

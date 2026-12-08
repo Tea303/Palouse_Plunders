@@ -20,6 +20,7 @@ pub enum Upgrade {
     Damage,
     AttackSpeed,
     MovementSpeed,
+    Regeneration,
     UnlockPitchfork,
     UnlockScythe,
     UnlockBoomerang,

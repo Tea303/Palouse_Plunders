@@ -52,8 +52,19 @@ async fn main() {
                 game.select_stage(stage);
             }
         }
+        // Continue from victory without taking the normal restart transition.
+        if game.can_continue()
+            && (is_key_pressed(KeyCode::C) || ui::victory_continue_clicked(&game))
+        {
+            game.continue_five_minutes();
+            ui::draw(&game, &world);
+            next_frame().await;
+            continue;
+        }
         let input = FrameInput {
-            upgrade: if is_key_pressed(KeyCode::Key1) {
+            upgrade: if is_key_pressed(KeyCode::R) {
+                Some(Upgrade::Regeneration)
+            } else if is_key_pressed(KeyCode::Key1) {
                 Some(Upgrade::Damage)
             } else if is_key_pressed(KeyCode::Key2) {
                 Some(Upgrade::AttackSpeed)
@@ -83,6 +94,14 @@ async fn main() {
                 Some(Upgrade::PalouseAbility(10))
             } else if is_key_pressed(KeyCode::C) {
                 Some(Upgrade::PalouseAbility(11))
+            } else if is_key_pressed(KeyCode::V) {
+                Some(Upgrade::PalouseAbility(12))
+            } else if is_key_pressed(KeyCode::T) {
+                Some(Upgrade::PalouseAbility(13))
+            } else if is_key_pressed(KeyCode::Y) {
+                Some(Upgrade::PalouseAbility(14))
+            } else if is_key_pressed(KeyCode::U) {
+                Some(Upgrade::PalouseAbility(15))
             } else if game.screen() == game::Screen::UpgradeSelection {
                 ui::palouse_upgrade_click(&game)
             } else {
@@ -92,7 +111,8 @@ async fn main() {
                 || (game.screen() == game::Screen::Menu && ui::menu_start_clicked())
                 || (game.screen() == game::Screen::UpgradeSelection && ui::palouse_skip_click()),
             escape: is_key_pressed(KeyCode::Escape)
-                || (game.screen() == game::Screen::GameOver && ui::death_menu_clicked(&game)),
+                || (game.screen() == game::Screen::GameOver && ui::death_menu_clicked(&game))
+                || (game.screen() == game::Screen::Victory && ui::victory_menu_clicked()),
             movement: vec2(
                 axis(KeyCode::D, KeyCode::Right) - axis(KeyCode::A, KeyCode::Left),
                 axis(KeyCode::S, KeyCode::Down) - axis(KeyCode::W, KeyCode::Up),

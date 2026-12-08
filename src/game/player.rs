@@ -61,6 +61,14 @@ impl Player {
         );
     }
 
+    pub(super) fn heal(&mut self, amount: u16) -> u16 {
+        if self.health == 0 {
+            return 0;
+        }
+        let before = self.health;
+        self.health = self.health.saturating_add(amount).min(Self::MAX_HEALTH);
+        self.health - before
+    }
     pub(super) fn upgrade_speed(&mut self) {
         self.speed = (self.speed * 1.1).min(320.0);
     }

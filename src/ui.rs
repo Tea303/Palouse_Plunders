@@ -546,29 +546,15 @@ fn draw_stage_environment(world: &WorldMap, time: f32, view: Rect) {
             19,
         );
     } else {
-        for r in s.pavement() {
-            stage_rect(*r, stage_color(186, 181, 165));
-            draw_rectangle_lines(r.x, r.y, r.w, r.h, 2.0, stage_color(151, 150, 141));
-        }
+        palouse_street_surfaces(s);
         if s == Stage::Campus {
-            // The official north-up campus core plan, traced in layout units.
-            let roads = [
-                (vec2(69., 454.), vec2(69., 1611.), "Spokane Street"),
-                (vec2(113., 1600.), vec2(1860., 1622.), "College Avenue"),
-                (vec2(2650., 814.), vec2(2610., 1300.), "Stadium Way"),
-                (vec2(2610., 1300.), vec2(1300., 2130.), ""),
-                (vec2(2625., 935.), vec2(3200., 935.), "Wilson Road"),
-            ];
-            for (a, b, label) in roads {
-                stage_line(a, b, 64., stage_color(79, 84, 89));
-                let d = (b - a).normalize_or_zero();
-                for i in 0..((b - a).length() / 70.) as usize {
-                    let p = a + d * (i as f32 * 70.);
-                    stage_line(p, p + d * 30., 2., YELLOW);
-                }
-                if !label.is_empty() {
-                    stage_label(label, (a + b) * 0.5, 15);
-                }
+            for (label, p) in [
+                ("Spokane Street", vec2(69., 1040.)),
+                ("College Avenue", vec2(960., 1618.)),
+                ("Stadium Way", vec2(2617., 1140.)),
+                ("Wilson Road", vec2(2920., 935.)),
+            ] {
+                stage_label(label, p, 15);
             }
             let field = Rect::new(1408., 397., 464., 305.);
             stage_rect(field, stage_color(66, 105, 69));
@@ -612,33 +598,6 @@ fn draw_stage_environment(world: &WorldMap, time: f32, view: Rect) {
                     );
                 }
             }
-            for (idx, r) in s.pavement().iter().enumerate() {
-                let c = if idx == 9 {
-                    stage_color(146, 139, 130)
-                } else {
-                    stage_color(78, 83, 88)
-                };
-                stage_rect(*r, c);
-                let horizontal = r.w > r.h;
-                let length = if horizontal { r.w } else { r.h };
-                for i in 0..(length / 82.) as usize {
-                    let a = if horizontal {
-                        vec2(r.x + i as f32 * 82. + 10., r.y + r.h / 2.)
-                    } else {
-                        vec2(r.x + r.w / 2., r.y + i as f32 * 82. + 10.)
-                    };
-                    stage_line(
-                        a,
-                        a + if horizontal {
-                            vec2(32., 0.)
-                        } else {
-                            vec2(0., 32.)
-                        },
-                        2.,
-                        Color::new(0.94, 0.94, 0.90, 0.75),
-                    );
-                }
-            }
             stage_label("Main Street", vec2(1440., 1195.), 19);
             stage_label("Grand Avenue", vec2(600., 1440.), 15);
             stage_label("Kamiaken Street", vec2(1615., 1500.), 15);
@@ -658,10 +617,8 @@ fn draw_stage_environment(world: &WorldMap, time: f32, view: Rect) {
         palouse_campus_detail(s, visible);
     } else {
         palouse_reference_street_detail(s, visible);
-        if s == Stage::Campus {
-            palouse_cub_plaza(visible);
-        }
     }
+    palouse_ambient_environment(s, visible, time);
     palouse_winter_ground(s, visible);
     let mut landmarks: Vec<_> = s
         .landmarks()
@@ -758,6 +715,9 @@ pub fn draw(game: &Game, world: &WorldMap) {
                 palouse_ability_fx(game);
                 palouse_ability_detail(game);
             }
+            for pack in game.health_packs() {
+                draw_health_pack(pack, game.visual_time());
+            }
             for gem in game.experience_gems() {
                 draw_glowing_gem(gem, game.elapsed());
             }
@@ -787,6 +747,22 @@ pub fn draw(game: &Game, world: &WorldMap) {
                 }
                 draw_enemy_throw_motion(enemy.as_ref());
                 palouse_status_fx(enemy.as_ref(), game.elapsed());
+                if game.healing_enemy(enemy.identity()) {
+                    let p = enemy.position();
+                    let r = enemy.kind().radius();
+                    let pulse = (game.visual_time() * 5.).sin() * 0.5 + 0.5;
+                    draw_circle(
+                        p.x,
+                        p.y,
+                        r + 7.,
+                        Color::new(0.05, 0.95, 0.42, 0.13 + pulse * 0.10),
+                    );
+                    draw_circle_lines(p.x, p.y, r + 8., 3., Color::new(0.20, 1., 0.48, 0.8));
+                    let q = p - vec2(0., r + 19.);
+                    draw_circle(q.x, q.y, 10., stage_color(20, 100, 66));
+                    health_cross(q, 6., WHITE);
+                }
+
                 draw_campus_police_weapon(enemy.as_ref(), game.player_position());
                 if enemy.kind().is_boss() {
                     let p = enemy.position();
@@ -896,7 +872,7 @@ pub fn draw(game: &Game, world: &WorldMap) {
                 SKYBLUE
             };
             if game.screen() != Screen::GameOver {
-                draw_circle_lines(player.x, player.y, PLAYER_RADIUS, 3.0, player_color);
+                draw_player_character(game, player, player_color);
             }
             for number in game.damage_numbers() {
                 let opacity =
@@ -921,6 +897,7 @@ pub fn draw(game: &Game, world: &WorldMap) {
                     Color::new(1.0, if number.boss { 0.67 } else { 0.94 }, 0.42, opacity),
                 );
             }
+            draw_health_feedback(game);
             palouse_world_snow(view, game.visual_time());
             set_default_camera();
             palouse_lighting_overlay();
@@ -928,6 +905,9 @@ pub fn draw(game: &Game, world: &WorldMap) {
                 draw_death_overlay(game, world);
                 return;
             }
+            draw_damage_edges(game);
+            draw_health_locator(game, &camera);
+            draw_equipped_icons(game);
             let fps = format!("{} FPS", get_fps());
             let width = measure_text(&fps, None, 18, 1.).width;
             draw_text(&fps, screen_width() - width - 14., 24., 18., LIGHTGRAY);
@@ -992,7 +972,7 @@ pub fn draw(game: &Game, world: &WorldMap) {
                 dropped_xp
             );
             draw_text(&gems, 20.0, 164.0, 20.0, WHITE);
-            let weapons = format!("Weapons: {}", game.palouse_loadout().summary());
+            let weapons = format!("LOADOUT  /  {}", game.palouse_loadout().summary());
             let scene = format!("{} | {}", world.stage().name(), palouse_lighting_name());
             palouse_text(&scene, 20., 236., 18., GOLD, true);
             if game.companion_kind() != crate::game::CompanionKind::None {
@@ -1097,8 +1077,11 @@ pub fn draw(game: &Game, world: &WorldMap) {
             centered(&timer, center_y - 20.0, 26, WHITE);
             let defeated = format!("Enemies defeated: {}", game.defeated());
             centered(&defeated, center_y + 15.0, 26, WHITE);
-            centered("Enter: Restart", center_y + 65.0, 22, LIGHTGRAY);
-            centered("Esc: Main Menu", center_y + 95.0, 22, LIGHTGRAY);
+            if game.can_continue() {
+                victory_button(victory_continue_rect(), "CONTINUE +5 MINUTES  [C]", GOLD);
+            }
+            victory_button(victory_menu_rect(), "BACK TO MENU  [ESC]", LIGHTGRAY);
+            centered("Enter: Restart", center_y + 175., 18, LIGHTGRAY);
         }
     }
 }
@@ -1351,6 +1334,17 @@ fn draw_campus_enemy(kind: EnemyKind, pos: Vec2, r: f32, visual: crate::game::en
                 for x in [-0.73, 0.78] {
                     s.circle(x, 0.65, 0.22, ink);
                     s.circle(x, 0.65, 0.11, steel);
+                    for k in 0..3 {
+                        let a = phase * 3. + k as f32 * 2.094;
+                        s.line(
+                            x,
+                            0.65,
+                            x + a.cos() * 0.18,
+                            0.65 + a.sin() * 0.18,
+                            0.025,
+                            cream,
+                        );
+                    }
                 }
                 s.line(-0.72, 0.53, 0.77, 0.53, 0.13, steel);
                 s.line(0.71, 0.55, 0.57, -0.40, 0.09, ink);
@@ -1935,7 +1929,7 @@ fn centered(text: &str, y: f32, size: u16, color: Color) {
         } else {
             f.1.as_ref()
         };
-        let width = measure_text(text, font, size, 1.).width;
+        let width = macroquad::text::measure_text(text, font, size, 1.).width;
         draw_text_ex(
             text,
             (screen_width() - width) * 0.5,
@@ -2316,7 +2310,7 @@ fn menu_label(text: &str, x: f32, y: f32, size: f32, color: Color) {
             fonts.1.as_ref()
         };
         let sz = size.round().clamp(1., 65535.) as u16;
-        let m = measure_text(text, font, sz, 1.);
+        let m = macroquad::text::measure_text(text, font, sz, 1.);
         draw_text_ex(
             text,
             p.x - m.width * 0.5,
@@ -2634,7 +2628,7 @@ fn draw_rage_boss(
     let face = if visual.facing < 0.0 { -1.0 } else { 1.0 };
     let lift = visual.lift.clamp(0.0, 1.0) * r * 0.9;
     let gait = if visual.moving {
-        visual.stride.sin() * 0.32
+        visual.stride.sin() * 0.48
     } else {
         0.0
     };
@@ -2718,6 +2712,17 @@ fn draw_rage_boss(
             s.circle(x, 0.62, 0.36, ink);
             s.circle(x, 0.62, 0.20, steel);
             s.circle(x, 0.62, 0.09, gold);
+            for k in 0..4 {
+                let a = visual.stride * 3. + k as f32 * 1.571;
+                s.line(
+                    x,
+                    0.62,
+                    x + a.cos() * 0.29,
+                    0.62 + a.sin() * 0.29,
+                    0.035,
+                    gold,
+                );
+            }
         }
         s.line(-0.92, 0.45, 0.96, 0.45, 0.22, steel);
         s.line(0.88, 0.43, 0.65, -0.54, 0.16, ink);
@@ -3433,6 +3438,10 @@ fn palouse_ability_color(id: usize) -> Color {
         8 => stage_color(209, 237, 224),
         9 => stage_color(219, 156, 81),
         10 => stage_color(135, 227, 255),
+        12 => stage_color(193, 71, 83),
+        13 => stage_color(136, 181, 255),
+        14 => stage_color(229, 199, 94),
+        15 => stage_color(255, 110, 45),
         _ => stage_color(243, 182, 134),
     }
 }
@@ -3553,7 +3562,7 @@ fn palouse_ability_fx(game: &Game) {
         } else if fx.id >= 8 {
             let eased = 1. - (1. - t) * (1. - t);
             let a = eased * std::f32::consts::TAU;
-            if fx.id == 9 {
+            if matches!(fx.id, 9 | 12 | 15) {
                 for i in 0..3 {
                     draw_circle_lines(
                         p.x,
@@ -3636,7 +3645,7 @@ fn palouse_upgrade_panel(game: &Game) {
     use crate::game::arsenal::PALOUSE_ABILITIES;
     let (x, top, w, scale, gap) = palouse_upgrade_geometry();
     let load = game.palouse_loadout();
-    let cw = (w - 2. * gap) / 3.;
+    let cw = (w - 3. * gap) / 4.;
     let ch = 78. * scale;
     let panel = Color::new(0.06, 0.10, 0.15, 0.96);
     let dim = stage_color(143, 155, 163);
@@ -3660,6 +3669,7 @@ fn palouse_upgrade_panel(game: &Game) {
         format!("1  Damage  {}/3", game.damage_upgrades()),
         format!("2  Base fire rate  {}/3", game.attack_speed_upgrades()),
         format!("3  Move speed  {}/3", game.palouse_movement_upgrades()),
+        format!("R  Regen  {}/3", game.regeneration_level()),
     ];
     for (i, s) in stats.iter().enumerate() {
         let xx = x + i as f32 * (cw + gap);
@@ -3668,6 +3678,7 @@ fn palouse_upgrade_panel(game: &Game) {
             game.damage_upgrades() >= 3,
             game.attack_speed_upgrades() >= 3,
             game.palouse_movement_capped(),
+            game.regeneration_level() >= 3,
         ][i];
         draw_rectangle(
             r.x,
@@ -3699,15 +3710,16 @@ fn palouse_upgrade_panel(game: &Game) {
         SKYBLUE,
         true,
     );
-    // Two rows of four ranged cards, one row of four melee cards.
+    // Two ranged rows and two melee rows.
     let cardw = (w - 3. * gap) / 4.;
     for (id, spec) in PALOUSE_ABILITIES.iter().enumerate() {
         let row = id / 4;
         let col = id % 4;
         let xx = x + col as f32 * (cardw + gap);
-        let yy = top + (146. + row as f32 * 90. + if row == 2 { 27. } else { 0. }) * scale;
+        let yy = top + (146. + row as f32 * 90. + if row >= 2 { 27. } else { 0. }) * scale;
         let level = load.level(id);
-        let ok = load.can_buy(id);
+        let swap = load.can_replace_melee(id);
+        let ok = load.can_choose(id);
         let c = palouse_ability_color(id);
         let hover = ok && menu_hover(Rect::new(xx, yy, cardw, ch));
         draw_rectangle(
@@ -3739,11 +3751,17 @@ fn palouse_upgrade_panel(game: &Game) {
         );
         palouse_text(
             spec.name,
-            xx + 31. * scale,
+            xx + 51. * scale,
             yy + 21. * scale,
-            17. * scale,
+            16. * scale,
             if ok { WHITE } else { dim },
             true,
+        );
+        ability_icon(
+            id,
+            vec2(xx + 36. * scale, yy + 15. * scale),
+            10. * scale,
+            if ok { c } else { dim },
         );
         palouse_text(
             spec.detail,
@@ -3775,7 +3793,36 @@ fn palouse_upgrade_panel(game: &Game) {
                 if rank < level { c } else { DARKGRAY },
             );
         }
-        if !ok {
+        if ok {
+            let p = vec2(xx + cardw - 15. * scale, yy + 63. * scale);
+            draw_circle(p.x, p.y, 8. * scale, stage_color(36, 105, 65));
+            draw_circle_lines(p.x, p.y, 8. * scale, 1. * scale, LIME);
+            fx_line(
+                p - Vec2::X * 4. * scale,
+                p + Vec2::X * 4. * scale,
+                2. * scale,
+                WHITE,
+            );
+            fx_line(
+                p - Vec2::Y * 4. * scale,
+                p + Vec2::Y * 4. * scale,
+                2. * scale,
+                WHITE,
+            );
+            draw_text(
+                if swap {
+                    "SWAP"
+                } else if level == 0 {
+                    "BUY"
+                } else {
+                    "UPGRADE"
+                },
+                xx + cardw - 78. * scale,
+                yy + 68. * scale,
+                11. * scale,
+                LIME,
+            );
+        } else {
             let label = if level == 3 { "MAX" } else { "SLOT FULL" };
             draw_text(
                 label,
@@ -3787,14 +3834,15 @@ fn palouse_upgrade_panel(game: &Game) {
         }
     }
     palouse_text(
-        "MELEE / CLOSE AREA  /  ONE SLOT",
+        "MELEE / ONE SLOT  /  SWAP COSTS ONE CHOICE",
         x,
         top + 346. * scale,
         19. * scale,
         stage_color(237, 181, 111),
         true,
     );
-    let footer = "Click a card or press its key | 3 levels per ability | base fire rate affects slingshot only";
+    let footer =
+        "Click or press key | Regen heals 2 HP every 8 / 6 / 4 sec | Fire rate affects slingshot";
     let skip = palouse_skip_rect();
     draw_rectangle(
         skip.x,
@@ -3816,9 +3864,9 @@ fn palouse_upgrade_panel(game: &Game) {
         WHITE,
         true,
     );
-    draw_text(footer, x, top + 477. * scale, 15. * scale, dim);
+    draw_text(footer, x, top + 567. * scale, 15. * scale, dim);
     let pulse = 0.6 + 0.4 * (get_time() as f32 * 3.).sin();
-    draw_rectangle(x, top + 487. * scale, w * 0.18 * pulse, 2. * scale, GOLD);
+    draw_rectangle(x, top + 577. * scale, w * 0.18 * pulse, 2. * scale, GOLD);
 }
 fn palouse_lamp(p: Vec2) {
     draw_ellipse(
@@ -4338,24 +4386,28 @@ pub fn menu_duration_click() -> Option<u32> {
 // PALOUSE_V019: optional installed system fonts; portable fallback is macroquad default.
 thread_local! {
     static PALOUSE_FONTS:std::cell::RefCell<(Option<Font>,Option<Font>)>=std::cell::RefCell::new((None,None));
+    static PALOUSE_SCENERY_SEED:std::cell::Cell<u32>=std::cell::Cell::new(1);
     static PALOUSE_LIGHT:std::cell::Cell<u8>=std::cell::Cell::new(0);
 }
 pub async fn load_palouse_fonts() {
     let folder = std::env::var("WINDIR").unwrap_or_else(|_| "C:/Windows".to_string());
     // Windows ships these typefaces; no extra font redistribution required.
-    let a = format!("{}/Fonts/bahnschrift.ttf", folder);
-    let b = format!("{}/Fonts/seguisb.ttf", folder);
+    let a = format!("{}/Fonts/impact.ttf", folder);
+    let b = format!("{}/Fonts/agencyb.ttf", folder);
     let title = match load_ttf_font(&a).await {
         Ok(f) => Some(f),
-        Err(_) => load_ttf_font(&format!("{}/Fonts/impact.ttf", folder))
+        Err(_) => load_ttf_font(&format!("{}/Fonts/bahnschrift.ttf", folder))
             .await
             .ok(),
     };
     let body = match load_ttf_font(&b).await {
         Ok(f) => Some(f),
-        Err(_) => load_ttf_font(&format!("{}/Fonts/segoeui.ttf", folder))
-            .await
-            .ok(),
+        Err(_) => match load_ttf_font(&format!("{}/Fonts/bahnschrift.ttf", folder)).await {
+            Ok(f) => Some(f),
+            Err(_) => load_ttf_font(&format!("{}/Fonts/consolab.ttf", folder))
+                .await
+                .ok(),
+        },
     };
     PALOUSE_FONTS.with(|f| *f.borrow_mut() = (title, body));
 }
@@ -4378,6 +4430,7 @@ fn palouse_text(text: &str, x: f32, y: f32, size: f32, color: Color, title: bool
 }
 pub fn palouse_new_lighting() {
     PALOUSE_LIGHT.with(|l| l.set(macroquad::rand::gen_range(0, 4)));
+    PALOUSE_SCENERY_SEED.with(|s| s.set(macroquad::rand::gen_range(1u32, 1000000)));
 }
 fn palouse_lighting_name() -> &'static str {
     PALOUSE_LIGHT.with(|l| ["Morning", "Dawn", "Sunset", "Night"][l.get() as usize])
@@ -4404,7 +4457,7 @@ fn palouse_skip_rect() -> Rect {
     let (x, top, w, scale, _) = palouse_upgrade_geometry();
     Rect::new(
         x + w - 175. * scale,
-        top + 505. * scale,
+        top + 595. * scale,
         175. * scale,
         34. * scale,
     )
@@ -4418,11 +4471,12 @@ pub fn palouse_upgrade_click(game: &Game) -> Option<crate::game::Upgrade> {
         return None;
     }
     let (x, top, w, scale, gap) = palouse_upgrade_geometry();
-    let cw = (w - 2. * gap) / 3.;
+    let cw = (w - 3. * gap) / 4.;
     for (i, u) in [
         Upgrade::Damage,
         Upgrade::AttackSpeed,
         Upgrade::MovementSpeed,
+        Upgrade::Regeneration,
     ]
     .into_iter()
     .enumerate()
@@ -4437,12 +4491,14 @@ pub fn palouse_upgrade_click(game: &Game) -> Option<crate::game::Upgrade> {
         }
     }
     let cardw = (w - 3. * gap) / 4.;
-    for id in 0..12 {
+    for id in 0..16 {
         let row = id / 4;
         let col = id % 4;
         let xx = x + col as f32 * (cardw + gap);
-        let yy = top + (146. + row as f32 * 90. + if row == 2 { 27. } else { 0. }) * scale;
-        if game.palouse_loadout().can_buy(id) && menu_hover(Rect::new(xx, yy, cardw, 78. * scale)) {
+        let yy = top + (146. + row as f32 * 90. + if row >= 2 { 27. } else { 0. }) * scale;
+        if game.palouse_loadout().can_choose(id)
+            && menu_hover(Rect::new(xx, yy, cardw, 78. * scale))
+        {
             return Some(Upgrade::PalouseAbility(id as u8));
         }
     }
@@ -4887,6 +4943,39 @@ fn palouse_ability_detail(game: &Game) {
                     );
                 }
             }
+            12 | 15 => {
+                for j in 0..24 {
+                    let a = j as f32 * 0.262;
+                    let d = vec2(a.cos(), a.sin());
+                    let q = p + d * r * expand;
+                    draw_triangle(
+                        q + d * (5. + alpha * 10.),
+                        q - d * 8. + vec2(-d.y, d.x) * 5.,
+                        q - d * 8. - vec2(-d.y, d.x) * 5.,
+                        col(alpha),
+                    );
+                    draw_circle(q.x, q.y, 3. + alpha * 4., col(alpha * 0.7));
+                }
+            }
+            13 => {
+                for j in 0..16 {
+                    let a = j as f32 * 0.393;
+                    let d = vec2(a.cos(), a.sin());
+                    let n = vec2(-d.y, d.x);
+                    let q = p + d * r * expand;
+                    let mid = p + d * r * expand * 0.55 + n * (fx.age * 35. + a).sin() * 16.;
+                    fx_line(p, mid, 2., col(alpha));
+                    fx_line(mid, q, 3., col(alpha));
+                }
+            }
+            14 => {
+                for j in 0..20 {
+                    let a = j as f32 * 0.314 + fx.age * 8.;
+                    let d = vec2(a.cos(), a.sin());
+                    let q = p + d * r * (0.3 + expand * 0.7);
+                    draw_ellipse(q.x, q.y, 7., 2., a.to_degrees() + 45., col(alpha));
+                }
+            }
             10 => {
                 for j in 0..16 {
                     let a = j as f32 * 0.393 + fx.age * 0.45;
@@ -4909,14 +4998,14 @@ fn palouse_ability_detail(game: &Game) {
 
 // COMPANIONS V020: shared portraits and world sprites, with unique silhouettes.
 fn companion_card(i: usize) -> Rect {
-    menu_rect(194. + i as f32 * 310., 452., 302., 91.)
+    menu_rect(84. + i as f32 * 209., 452., 202., 91.)
 }
 pub fn menu_companion_click() -> Option<crate::game::CompanionKind> {
-    use crate::game::CompanionKind::{Butch, Fox};
+    use crate::game::CompanionKind::{Butch, CougarCub, CrimsonHawk, Fox};
     if !is_mouse_button_pressed(MouseButton::Left) {
         return None;
     }
-    [Fox, Butch]
+    [Fox, Butch, CrimsonHawk, CougarCub]
         .into_iter()
         .enumerate()
         .find_map(|(i, k)| menu_hover(companion_card(i)).then_some(k))
@@ -4924,7 +5013,7 @@ pub fn menu_companion_click() -> Option<crate::game::CompanionKind> {
 fn draw_companion_cards(game: &Game, time: f32, scale: f32) {
     use crate::game::CompanionKind::*;
     menu_label("CHOOSE ONE COMPANION", 500., 445., 18., GOLD);
-    for (i, kind) in [Fox, Butch].into_iter().enumerate() {
+    for (i, kind) in [Fox, Butch, CrimsonHawk, CougarCub].into_iter().enumerate() {
         let r = companion_card(i);
         let selected = kind == game.companion_kind();
         let hover = menu_hover(r);
@@ -4946,15 +5035,17 @@ fn draw_companion_cards(game: &Game, time: f32, scale: f32) {
             if selected { 3. * scale } else { 1.5 * scale },
             if selected { GOLD } else { LIGHTGRAY },
         );
-        let center = vec2(r.x + 48. * scale, r.y + 52. * scale);
-        draw_companion_sprite(kind, center, vec2(1., 0.), time * 5., true, 0., 21. * scale);
-        let x = 194. + i as f32 * 310. + 183.;
-        menu_label(kind.name(), x, 475., 22., WHITE);
+        let center = vec2(r.x + 33. * scale, r.y + 52. * scale);
+        draw_companion_portrait(kind, center - vec2(0., 4. * scale), 28. * scale, time);
+        let x = 84. + i as f32 * 209. + 133.;
+        menu_label(kind.name(), x, 475., 19., WHITE);
         menu_label(
-            if kind == Fox {
-                "Quick pounces | Single target"
-            } else {
-                "Mascot sweep | Area slow"
+            match kind {
+                Fox => "Swift pounce",
+                Butch => "Area sweep",
+                CrimsonHawk => "Aerial strike",
+                CougarCub => "Paw shockwave",
+                _ => "",
             },
             x,
             496.,
@@ -4962,13 +5053,7 @@ fn draw_companion_cards(game: &Game, time: f32, scale: f32) {
             LIGHTGRAY,
         );
         menu_label(
-            if selected {
-                "SELECTED"
-            } else if kind == Fox {
-                "CLICK / F"
-            } else {
-                "CLICK / B"
-            },
+            if selected { "SELECTED" } else { "CLICK" },
             x,
             523.,
             15.,
@@ -4987,6 +5072,10 @@ fn draw_companion_sprite(
 ) {
     use crate::game::CompanionKind::*;
     if kind == None {
+        return;
+    }
+    if matches!(kind, CrimsonHawk | CougarCub) {
+        draw_extra_ally(kind, p, heading, stride, r);
         return;
     }
     let d = if heading.length_squared() > 0.1 {
@@ -5218,35 +5307,116 @@ fn palouse_world_snow(view: Rect, time: f32) {
         }
     }
 }
-fn palouse_reference_street_detail(stage: crate::game::stage::Stage, view: Rect) {
+fn palouse_street_surfaces(stage: crate::game::stage::Stage) {
     for (i, r) in stage.pavement().iter().enumerate() {
-        let horizontal = r.w > r.h;
-        let length = if horizontal { r.w } else { r.h };
-        if length < 100. {
+        if stage.is_vehicle_lane(i) {
+            let walk = Rect::new(r.x - 43., r.y - 43., r.w + 86., r.h + 86.);
+            stage_rect(walk, stage_color(185, 182, 173));
+            draw_rectangle_lines(
+                walk.x,
+                walk.y,
+                walk.w,
+                walk.h,
+                1.5,
+                stage_color(124, 125, 125),
+            );
+        } else {
+            stage_rect(*r, stage_color(170, 165, 151));
+        }
+    }
+    for (i, r) in stage.pavement().iter().enumerate() {
+        if !stage.is_vehicle_lane(i) {
             continue;
         }
-        for j in 0..(length / 135.) as usize {
-            let v = j as f32 * 135. + 45.;
-            let p = if horizontal {
-                vec2(r.x + v, r.y + 7.)
+        stage_rect(*r, stage_color(70, 76, 83));
+        draw_rectangle_lines(r.x, r.y, r.w, r.h, 2., stage_color(223, 218, 201));
+        let h = r.w > r.h;
+        let len = if h { r.w } else { r.h };
+        for j in 0..(len / 72.) as usize {
+            let p = if h {
+                vec2(r.x + j as f32 * 72. + 10., r.y + r.h / 2.)
             } else {
-                vec2(r.x + 7., r.y + v)
+                vec2(r.x + r.w / 2., r.y + j as f32 * 72. + 10.)
             };
-            if !crate::game::stage::contains(
-                Rect::new(view.x - 40., view.y - 60., view.w + 80., view.h + 120.),
+            stage_line(
                 p,
-            ) || stage
-                .landmarks()
-                .iter()
-                .any(|l| crate::game::stage::contains(l.bounds, p))
-            {
+                p + if h { vec2(28., 0.) } else { vec2(0., 28.) },
+                2.,
+                stage_color(231, 200, 114),
+            );
+        }
+    }
+    // Crosswalk stripes at true vehicle-lane intersections.
+    for (i, a) in stage.pavement().iter().enumerate() {
+        if !stage.is_vehicle_lane(i) {
+            continue;
+        }
+        for (j, b) in stage.pavement().iter().enumerate().skip(i + 1) {
+            if !stage.is_vehicle_lane(j) || !crate::game::stage::intersects(*a, *b) {
                 continue;
             }
-            if i % 3 == 0 || j % 2 == 0 {
-                palouse_lamp(p);
+            let x = a.x.max(b.x);
+            let y = a.y.max(b.y);
+            let w = (a.x + a.w).min(b.x + b.w) - x;
+            let h = (a.y + a.h).min(b.y + b.h) - y;
+            if w < 30. || h < 30. {
+                continue;
             }
-            if horizontal && j % 3 == 1 {
-                palouse_detail_bench(p + vec2(14., 10.));
+            for k in 0..(w / 10.) as usize {
+                stage_rect(
+                    Rect::new(x + 3. + k as f32 * 10., y + 3., 4., 12.),
+                    stage_color(225, 225, 217),
+                );
+            }
+        }
+    }
+}
+fn palouse_reference_street_detail(stage: crate::game::stage::Stage, view: Rect) {
+    for (i, r) in stage.pavement().iter().enumerate() {
+        if !stage.is_vehicle_lane(i) {
+            continue;
+        }
+        let horizontal = r.w > r.h;
+        let length = if horizontal { r.w } else { r.h };
+        for j in 0..(length / 140.) as usize {
+            let v = j as f32 * 140. + 45.;
+            for side in [-1., 1.] {
+                let p = if horizontal {
+                    vec2(
+                        r.x + v,
+                        if side < 0. {
+                            r.y - 13.
+                        } else {
+                            r.y + r.h + 13.
+                        },
+                    )
+                } else {
+                    vec2(
+                        if side < 0. {
+                            r.x - 13.
+                        } else {
+                            r.x + r.w + 13.
+                        },
+                        r.y + v,
+                    )
+                };
+                if !crate::game::stage::contains(
+                    Rect::new(view.x - 40., view.y - 60., view.w + 80., view.h + 120.),
+                    p,
+                ) {
+                    continue;
+                }
+                if stage.street_prop_clear(p, 11.) {
+                    palouse_lamp(p);
+                }
+                let bench = p + if horizontal {
+                    vec2(45., side * 17.)
+                } else {
+                    vec2(side * 17., 45.)
+                };
+                if horizontal && j % 3 == 1 && stage.street_prop_clear(bench, 23.) {
+                    palouse_detail_bench(bench);
+                }
             }
         }
     }
@@ -5606,4 +5776,812 @@ fn draw_death_overlay(game: &Game, world: &WorldMap) {
     );
     draw_rectangle_lines(b.x, b.y, b.w, b.h, 2., stage_color(227, 184, 100));
     centered("BACK TO MENU", b.y + b.h * 0.68, (b.h * 0.46) as u16, WHITE);
+}
+
+// V023: consistent vector icons and a separate portrait rendering for the menu.
+fn ability_icon(id: usize, p: Vec2, r: f32, c: Color) {
+    let pt = |x: f32, y: f32| p + vec2(x, y) * r;
+    let line = |a: Vec2, b: Vec2| fx_line(a, b, (r * 0.15).max(1.), c);
+    match id {
+        0 => {
+            draw_ellipse(p.x, p.y, r * 0.52, r * 0.77, 35., c);
+            for i in 0..3 {
+                let q = pt(0.45 + i as f32 * 0.16, -0.45 - i as f32 * 0.17);
+                draw_circle(q.x, q.y, r * 0.11, c);
+            }
+        }
+        1 => {
+            draw_triangle(pt(-0.1, -1.), pt(-0.7, 0.15), pt(0.13, 0.12), c);
+            draw_triangle(pt(0.65, -0.18), pt(-0.13, -0.18), pt(-0.12, 1.), c);
+        }
+        2 => {
+            for i in 0..8 {
+                let a = -1.3 + i as f32 * 0.32;
+                let b = a + 0.32;
+                line(
+                    pt(a.cos() * 0.8, a.sin() * 0.8),
+                    pt(b.cos() * 0.8, b.sin() * 0.8),
+                );
+            }
+            line(pt(0.2, -0.77), pt(0.2, 0.77));
+            line(pt(-0.85, 0.), pt(0.9, 0.));
+            draw_triangle(pt(1., 0.), pt(0.55, -0.24), pt(0.55, 0.24), c);
+        }
+        3 => {
+            for y in [-0.38, 0.38] {
+                let q = pt(0.42, y);
+                draw_circle(q.x, q.y, r * 0.26, c);
+                line(pt(-0.85, y + 0.25), q);
+            }
+        }
+        4 => {
+            for i in 0..8 {
+                let a = i as f32 * std::f32::consts::TAU / 8.;
+                line(
+                    p + vec2(a.cos(), a.sin()) * r * 0.28,
+                    p + vec2(a.cos(), a.sin()) * r * 0.92,
+                );
+            }
+            draw_circle(p.x, p.y, r * 0.25, c);
+        }
+        5 => {
+            line(pt(0., 0.95), pt(0., -0.55));
+            line(pt(-0.5, -0.2), pt(0.5, -0.2));
+            for x in [-0.5, 0., 0.5] {
+                line(pt(x, -0.2), pt(x, -0.92));
+            }
+        }
+        6 => {
+            draw_ellipse(p.x, p.y, r * 0.82, r * 0.43, 0., c);
+            for (x, y) in [(-0.5, -0.42), (0.25, -0.65), (0.62, -0.2)] {
+                let q = pt(x, y);
+                draw_circle(q.x, q.y, r * 0.21, c);
+            }
+        }
+        7 => {
+            draw_rectangle_lines(
+                p.x - r * 0.75,
+                p.y - r * 0.65,
+                r * 1.5,
+                r * 1.3,
+                (r * 0.13).max(1.),
+                c,
+            );
+            line(pt(-0.7, 0.5), pt(0.1, -0.5));
+            line(pt(0.1, -0.5), pt(-0.05, 0.2));
+            line(pt(-0.05, 0.2), pt(0.7, -0.5));
+        }
+        8 => {
+            line(pt(-0.45, 0.9), pt(0.15, -0.65));
+            draw_triangle(pt(0.15, -0.65), pt(0.9, -0.85), pt(0.65, 0.05), c);
+        }
+        9 => {
+            line(pt(-0.55, 0.8), pt(0.25, -0.25));
+            draw_rectangle(p.x - r * 0.3, p.y - r * 0.85, r * 1.15, r * 0.62, c);
+        }
+        10 => {
+            for i in 0..6 {
+                let a = i as f32 * std::f32::consts::TAU / 6.;
+                let d = vec2(a.cos(), a.sin());
+                let n = vec2(-d.y, d.x);
+                let q = p + d * r * 0.58;
+                line(p, p + d * r * 0.95);
+                line(q, q + d * r * 0.23 + n * r * 0.22);
+                line(q, q + d * r * 0.23 - n * r * 0.22);
+            }
+        }
+        12 => {
+            line(pt(-0.7, 0.75), pt(0.2, -0.25));
+            draw_rectangle(p.x - r * 0.48, p.y - r * 0.8, r * 1.3, r * 0.65, c);
+        }
+        13 => {
+            draw_circle_lines(p.x, p.y, r * 0.83, (r * 0.15).max(1.), c);
+            line(pt(-0.08, -0.7), pt(-0.35, 0.1));
+            line(pt(-0.35, 0.1), pt(0.36, -0.1));
+            line(pt(0.36, -0.1), pt(0.08, 0.7));
+        }
+        14 => {
+            line(pt(-0.55, 0.85), pt(0.42, -0.85));
+            for i in 0..4 {
+                let f = i as f32 * 0.32;
+                line(
+                    pt(-0.25 + f * 0.55, 0.35 - f),
+                    pt(-0.6 + f * 0.55, 0.10 - f),
+                );
+            }
+        }
+        15 => {
+            draw_triangle(pt(-0.7, 0.75), pt(0., -0.9), pt(0.75, 0.75), c);
+            draw_triangle(pt(-0.3, 0.68), pt(0.15, -0.15), pt(0.38, 0.68), ORANGE);
+        }
+        _ => {
+            for x in [-0.5, 0., 0.5] {
+                line(pt(x - 0.22, 0.75), pt(x + 0.22, -0.75));
+            }
+        }
+    }
+}
+fn draw_equipped_icons(game: &Game) {
+    let load = game.palouse_loadout();
+    let mut slot = 0;
+    let y = (screen_height() - 98.).max(285.);
+    for id in 0..16 {
+        let level = load.level(id);
+        if level == 0 {
+            continue;
+        }
+        let x = 20. + slot as f32 * 54.;
+        slot += 1;
+        draw_rectangle(x, y, 48., 48., Color::new(0.07, 0.1, 0.15, 0.85));
+        draw_rectangle_lines(x, y, 48., 48., 1.5, palouse_ability_color(id));
+        ability_icon(id, vec2(x + 24., y + 21.), 13., palouse_ability_color(id));
+        let spec = crate::game::arsenal::PALOUSE_ABILITIES[id];
+        let cooldown = load.ready_in(id);
+        let fraction = (cooldown / spec.cooldown).clamp(0., 1.);
+        draw_rectangle(x + 3., y + 42., 42., 3., DARKGRAY);
+        draw_rectangle(x + 3., y + 42., 42. * (1. - fraction), 3., GOLD);
+        draw_text(&format!("L{}", level), x + 3., y + 12., 12., WHITE);
+        if cooldown > 0.05 {
+            palouse_text(
+                &format!("{:.1}", cooldown),
+                x + 27.,
+                y + 38.,
+                12.,
+                WHITE,
+                false,
+            );
+        }
+    }
+    if game.regeneration_level() > 0 {
+        let x = 20. + slot as f32 * 54.;
+        draw_rectangle(x, y, 48., 48., Color::new(0.07, 0.1, 0.15, 0.85));
+        draw_rectangle_lines(x, y, 48., 48., 1.5, LIME);
+        health_cross(vec2(x + 24., y + 24.), 11., LIME);
+        palouse_text(
+            &format!("L{}", game.regeneration_level()),
+            x + 3.,
+            y + 12.,
+            12.,
+            WHITE,
+            true,
+        );
+    }
+}
+fn health_cross(p: Vec2, r: f32, c: Color) {
+    draw_rectangle(p.x - r * 0.25, p.y - r, r * 0.5, r * 2., c);
+    draw_rectangle(p.x - r, p.y - r * 0.25, r * 2., r * 0.5, c);
+}
+fn draw_health_pack(pack: &crate::game::HealthPack, time: f32) {
+    let p = pack.position;
+    let bob = (time * 3. + p.x * 0.02).sin() * 2.;
+    let q = p - vec2(0., bob + 3.);
+    let alpha = if pack.remaining < 10. {
+        0.45 + 0.5 * (time * 7.).sin().abs()
+    } else {
+        1.
+    };
+    draw_ellipse(
+        p.x,
+        p.y + 7.,
+        15.,
+        6.,
+        0.,
+        Color::new(0.03, 0.05, 0.06, 0.4),
+    );
+    draw_circle_lines(
+        p.x,
+        p.y,
+        20. + (time * 3.).sin() * 2.,
+        2.,
+        Color::new(0.32, 1., 0.65, 0.48 * alpha),
+    );
+    draw_rectangle(q.x - 13., q.y - 10., 26., 20., stage_color(28, 43, 40));
+    draw_rectangle(
+        q.x - 11.,
+        q.y - 8.,
+        22.,
+        16.,
+        Color::new(0.94, 0.96, 0.93, alpha),
+    );
+    draw_rectangle_lines(q.x - 11., q.y - 8., 22., 16., 1.5, stage_color(69, 126, 96));
+    health_cross(q, 6., stage_color(203, 51, 63));
+    draw_text(
+        "+20",
+        q.x - 12.,
+        q.y - 15.,
+        13.,
+        Color::new(0.55, 1., 0.73, alpha),
+    );
+}
+fn draw_health_feedback(game: &Game) {
+    if let Some(f) = game.health_feedback() {
+        let t = (f.remaining / 0.95).clamp(0., 1.);
+        let p = game.player_position();
+        let c = if f.healing {
+            Color::new(0.45, 1., 0.58, t)
+        } else {
+            Color::new(1., 0.28, 0.25, t)
+        };
+        let text = format!("{}{}", if f.healing { "+" } else { "-" }, f.amount);
+        let width = measure_text(&text, None, 24, 1.).width;
+        let q = p + vec2(-width * 0.5, -26. - (1. - t) * 30.);
+        draw_text(
+            &text,
+            q.x + 1.,
+            q.y + 1.,
+            24.,
+            Color::new(0.05, 0.04, 0.05, t),
+        );
+        draw_text(&text, q.x, q.y, 24., c);
+        draw_circle_lines(p.x, p.y, PLAYER_RADIUS + 3. + (1. - t) * 12., 2.5, c);
+    }
+}
+fn draw_damage_edges(game: &Game) {
+    if let Some(f) = game.health_feedback() {
+        if !f.healing {
+            let a = (f.remaining / 0.85).clamp(0., 1.);
+            let sw = screen_width();
+            let sh = screen_height();
+            for i in 0..6 {
+                let b = 5. + i as f32 * 5.;
+                let c = Color::new(0.85, 0.035, 0.05, a * 0.14 * (1. - i as f32 / 7.));
+                draw_rectangle(0., i as f32 * 5., sw, 5., c);
+                draw_rectangle(0., sh - b, sw, 5., c);
+                draw_rectangle(i as f32 * 5., 0., 5., sh, c);
+                draw_rectangle(sw - b, 0., 5., sh, c);
+            }
+        }
+    }
+}
+fn draw_health_locator(game: &Game, camera: &Camera2D) {
+    let target = game
+        .health_packs()
+        .iter()
+        .map(|p| p.position)
+        .chain(
+            game.enemies()
+                .iter()
+                .filter(|e| game.healing_enemy(e.identity()))
+                .map(|e| e.position()),
+        )
+        .min_by(|a, b| {
+            a.distance_squared(game.player_position())
+                .total_cmp(&b.distance_squared(game.player_position()))
+        });
+    let Some(target) = target else {
+        return;
+    };
+    let p = camera.world_to_screen(target);
+    let sw = screen_width();
+    let sh = screen_height();
+    if p.x >= 28. && p.x <= sw - 28. && p.y >= 28. && p.y <= sh - 28. {
+        return;
+    }
+    let center = vec2(sw * 0.5, sh * 0.5);
+    let d = (p - center).normalize_or_zero();
+    let tx = (sw * 0.5 - 43.).max(1.) / d.x.abs().max(0.0001);
+    let ty = (sh * 0.5 - 56.).max(1.) / d.y.abs().max(0.0001);
+    let q = center + d * tx.min(ty);
+    let n = vec2(-d.y, d.x);
+    draw_triangle(
+        q + d * 20.,
+        q - d * 5. + n * 10.,
+        q - d * 5. - n * 10.,
+        stage_color(72, 214, 135),
+    );
+    draw_circle(q.x, q.y, 12., stage_color(24, 64, 49));
+    draw_circle_lines(q.x, q.y, 12., 1.5, LIME);
+    health_cross(q, 6., WHITE);
+    let label = format!(
+        "HEALING {:.0}m",
+        target.distance(game.player_position()) / 25.
+    );
+    let m = measure_text(&label, None, 14, 1.);
+    let x = (q.x - m.width * 0.5).clamp(4., (sw - m.width - 4.).max(4.));
+    draw_text(&label, x, q.y + 27., 14., LIME);
+}
+fn victory_continue_rect() -> Rect {
+    let w = screen_width().min(370.) * 0.9;
+    Rect::new(
+        (screen_width() - w) * 0.5,
+        screen_height() * 0.5 + 35.,
+        w,
+        42.,
+    )
+}
+fn victory_menu_rect() -> Rect {
+    let w = screen_width().min(370.) * 0.9;
+    Rect::new(
+        (screen_width() - w) * 0.5,
+        screen_height() * 0.5 + 91.,
+        w,
+        42.,
+    )
+}
+pub fn victory_continue_clicked(game: &Game) -> bool {
+    game.can_continue()
+        && is_mouse_button_pressed(MouseButton::Left)
+        && menu_hover(victory_continue_rect())
+}
+pub fn victory_menu_clicked() -> bool {
+    is_mouse_button_pressed(MouseButton::Left) && menu_hover(victory_menu_rect())
+}
+fn victory_button(r: Rect, label: &str, c: Color) {
+    draw_rectangle(
+        r.x,
+        r.y,
+        r.w,
+        r.h,
+        if menu_hover(r) {
+            stage_color(100, 48, 59)
+        } else {
+            stage_color(48, 56, 66)
+        },
+    );
+    draw_rectangle_lines(r.x, r.y, r.w, r.h, 2., c);
+    let m = measure_text(label, None, 20, 1.);
+    draw_text(label, r.x + (r.w - m.width) * 0.5, r.y + r.h * 0.65, 20., c);
+}
+fn draw_companion_portrait(kind: crate::game::CompanionKind, p: Vec2, r: f32, time: f32) {
+    if matches!(
+        kind,
+        crate::game::CompanionKind::CrimsonHawk | crate::game::CompanionKind::CougarCub
+    ) {
+        draw_circle(p.x, p.y, r, stage_color(43, 55, 69));
+        draw_circle_lines(p.x, p.y, r, 2., GOLD);
+        draw_extra_ally(kind, p, Vec2::X, time * 4., r * 0.8);
+        return;
+    }
+    use crate::game::CompanionKind;
+    let pt = |x: f32, y: f32| p + vec2(x, y) * r;
+    let oval = |x: f32, y: f32, rx: f32, ry: f32, a: f32, c: Color| {
+        let q = pt(x, y);
+        draw_ellipse(q.x, q.y, rx * r, ry * r, a, c);
+    };
+    let tri = |a: (f32, f32), b: (f32, f32), c: (f32, f32), color: Color| {
+        draw_triangle(pt(a.0, a.1), pt(b.0, b.1), pt(c.0, c.1), color)
+    };
+    let dot = |x: f32, y: f32, s: f32, c: Color| {
+        let q = pt(x, y);
+        draw_circle(q.x, q.y, s * r, c);
+    };
+    let ink = stage_color(40, 28, 34);
+    let light = stage_color(248, 230, 195);
+    let red = stage_color(165, 31, 52);
+    dot(0., 0., 0.94, stage_color(16, 25, 35));
+    for i in 0..12 {
+        let f = i as f32 / 12.;
+        dot(
+            0.,
+            0.,
+            0.90 - f * 0.035,
+            Color::new(0.14 + f * 0.08, 0.22 + f * 0.09, 0.31 + f * 0.08, 1.),
+        );
+    }
+    if kind == CompanionKind::Fox {
+        let dark = stage_color(121, 59, 33);
+        let fur = stage_color(212, 112, 45);
+        let gold = stage_color(247, 156, 68);
+        oval(0., 0.62, 0.59, 0.26, 0., ink);
+        oval(0., 0.56, 0.53, 0.27, 0., fur);
+        oval(0., 0.57, 0.28, 0.24, 0., light);
+        // Long tapered ears and faceted cheek fur.
+        for side in [-1., 1.] {
+            tri(
+                (side * 0.18, -0.28),
+                (side * 0.50, -0.88),
+                (side * 0.68, -0.19),
+                ink,
+            );
+            tri(
+                (side * 0.23, -0.27),
+                (side * 0.48, -0.78),
+                (side * 0.61, -0.2),
+                fur,
+            );
+            tri(
+                (side * 0.32, -0.31),
+                (side * 0.48, -0.65),
+                (side * 0.54, -0.28),
+                stage_color(106, 58, 60),
+            );
+        }
+        oval(0., -0.06, 0.56, 0.45, 0., ink);
+        oval(0., -0.09, 0.51, 0.40, 0., fur);
+        oval(0., -0.22, 0.37, 0.22, 0., gold);
+        for side in [-1., 1.] {
+            tri(
+                (side * 0.12, -0.02),
+                (side * 0.61, -0.02),
+                (side * 0.42, 0.34),
+                dark,
+            );
+            tri(
+                (side * 0.13, 0.03),
+                (side * 0.58, 0.08),
+                (side * 0.30, 0.39),
+                light,
+            );
+            oval(side * 0.22, -0.12, 0.12, 0.061, side * 18., ink);
+            oval(
+                side * 0.22,
+                -0.12,
+                0.07,
+                0.042,
+                side * 18.,
+                stage_color(250, 192, 81),
+            );
+            dot(side * 0.21, -0.12, 0.035, ink);
+            dot(side * 0.23, -0.145, 0.015, WHITE);
+        }
+        oval(0., 0.24, 0.23, 0.16, 0., light);
+        oval(0., 0.17, 0.12, 0.075, 0., ink);
+        dot(-0.036, 0.15, 0.025, GRAY);
+        fx_line(pt(-0.12, 0.31), pt(0.12, 0.31), r * 0.027, ink);
+        oval(0., 0.42, 0.40, 0.10, 0., red);
+        tri((0.18, 0.42), (0.48, 0.51), (0.31, 0.72), red);
+    } else {
+        let fur = stage_color(171, 135, 91);
+        let shade = stage_color(122, 91, 63);
+        let hi = stage_color(220, 183, 126);
+        oval(0., 0.67, 0.62, 0.26, 0., ink);
+        oval(0., 0.64, 0.58, 0.25, 0., red);
+        oval(0., 0.43, 0.24, 0.12, 0., light);
+        draw_text("WSU", p.x - r * 0.26, p.y + r * 0.74, r * 0.28, WHITE);
+        for side in [-1., 1.] {
+            dot(side * 0.39, -0.55, 0.22, ink);
+            dot(side * 0.39, -0.55, 0.185, fur);
+            dot(side * 0.39, -0.55, 0.11, shade);
+        }
+        oval(0., -0.11, 0.58, 0.52, 0., ink);
+        oval(0., -0.14, 0.53, 0.47, 0., fur);
+        oval(0., -0.33, 0.40, 0.25, 0., hi);
+        for side in [-1., 1.] {
+            oval(side * 0.30, 0.04, 0.25, 0.21, side * 20., shade);
+            oval(side * 0.25, -0.17, 0.16, 0.13, side * 10., ink);
+            oval(side * 0.25, -0.18, 0.13, 0.10, 0., WHITE);
+            dot(side * 0.24, -0.17, 0.066, stage_color(75, 103, 96));
+            dot(side * 0.24, -0.17, 0.040, ink);
+            dot(side * 0.27, -0.21, 0.024, WHITE);
+            fx_line(
+                pt(side * 0.11, -0.32),
+                pt(side * 0.38, -0.35),
+                r * 0.055,
+                shade,
+            );
+        }
+        oval(0., 0.19, 0.36, 0.23, 0., light);
+        oval(-0.14, 0.13, 0.20, 0.14, 0., stage_color(237, 217, 185));
+        oval(0.14, 0.13, 0.20, 0.14, 0., stage_color(237, 217, 185));
+        oval(0., 0.04, 0.14, 0.10, 0., ink);
+        dot(-0.04, 0.01, 0.03, GRAY);
+        oval(0., 0.29, 0.21, 0.075, 0., ink);
+        oval(0., 0.31, 0.10, 0.035, 0., stage_color(207, 105, 105));
+        for side in [-1., 1.] {
+            for i in 0..3 {
+                dot(
+                    side * (0.18 + i as f32 * 0.045),
+                    0.15 + i as f32 * 0.025,
+                    0.017,
+                    shade,
+                );
+            }
+        }
+    }
+    draw_circle_lines(
+        p.x,
+        p.y,
+        r * 0.92,
+        r * 0.04,
+        Color::new(0.90, 0.72, 0.40, 0.78 + 0.12 * (time * 2.).sin()),
+    );
+}
+
+fn draw_text(
+    text: &str,
+    x: f32,
+    y: f32,
+    size: f32,
+    color: Color,
+) -> macroquad::text::TextDimensions {
+    PALOUSE_FONTS.with(|f| {
+        let f = f.borrow();
+        macroquad::text::draw_text_ex(
+            text,
+            x,
+            y,
+            TextParams {
+                font: f.1.as_ref(),
+                font_size: size.round().clamp(1., 65535.) as u16,
+                color,
+                ..Default::default()
+            },
+        )
+    })
+}
+fn measure_text(
+    text: &str,
+    font: Option<&Font>,
+    size: u16,
+    scale: f32,
+) -> macroquad::text::TextDimensions {
+    if let Some(font) = font {
+        return macroquad::text::measure_text(text, Some(font), size, scale);
+    }
+    PALOUSE_FONTS.with(|f| {
+        let f = f.borrow();
+        macroquad::text::measure_text(text, f.1.as_ref(), size, scale)
+    })
+}
+
+fn palouse_ambient_environment(stage: crate::game::stage::Stage, view: Rect, time: f32) {
+    use crate::game::stage::{Stage, contains, field_road};
+    let seed = PALOUSE_SCENERY_SEED.with(|s| s.get());
+    let hash = |i: u32| {
+        let v = seed.wrapping_add(i.wrapping_mul(747796405));
+        (v ^ (v >> 16)).wrapping_mul(2891336453)
+    };
+    let visible = |p: Vec2| {
+        contains(
+            Rect::new(view.x - 45., view.y - 45., view.w + 90., view.h + 90.),
+            p,
+        )
+    };
+    // Flocks cross the world, each wing flaps and casts a ground shadow.
+    for i in 0..18u32 {
+        let h = hash(i);
+        let x = ((h % 3200) as f32 + time * (25. + (h % 19) as f32)) % 3200.;
+        let y = ((h >> 12) % 2200) as f32 + 45. * (time * 0.4 + i as f32).sin();
+        let p = vec2(x, y);
+        if !visible(p) {
+            continue;
+        }
+        let q = p - vec2(18., 52.);
+        draw_ellipse(p.x, p.y, 7., 3., 0., Color::new(0.1, 0.12, 0.14, 0.20));
+        let flap = 4. + 5. * (time * 7. + i as f32).sin();
+        let c = stage_color(53, 59, 65);
+        stage_line(q - vec2(9., flap), q, 2.5, c);
+        stage_line(q, q + vec2(9., -flap), 2.5, c);
+        draw_ellipse(q.x, q.y, 3., 5., 0., c);
+    }
+    if stage != Stage::Fields {
+        return;
+    }
+    for i in 0..70u32 {
+        let h = hash(i + 90);
+        let base = vec2(80. + (h % 3040) as f32, 80. + ((h >> 12) % 2240) as f32);
+        let p = base
+            + vec2(
+                (time * 0.22 + i as f32).sin() * 16.,
+                (time * 0.19 + i as f32).cos() * 12.,
+            );
+        if !visible(p) || (p.y - field_road(p.x)).abs() < 100. || !stage.street_prop_clear(p, 25.) {
+            continue;
+        }
+        match i % 5 {
+            0 | 1 => {
+                let coat = if i % 2 == 0 {
+                    stage_color(222, 217, 200)
+                } else {
+                    stage_color(137, 92, 59)
+                };
+                draw_ellipse(
+                    p.x,
+                    p.y + 7.,
+                    14.,
+                    5.,
+                    0.,
+                    Color::new(0.08, 0.08, 0.06, 0.23),
+                );
+                draw_ellipse(p.x, p.y, 14., 8., 0., coat);
+                draw_circle(p.x + 13., p.y - 3., 6., coat);
+                draw_circle(p.x + 15., p.y - 4., 1.4, BLACK);
+                for dx in [-9., -4., 5., 10.] {
+                    stage_line(
+                        p + vec2(dx, 4.),
+                        p + vec2(dx + 2. * (time * 2. + dx).sin(), 12.),
+                        3.,
+                        stage_color(75, 61, 48),
+                    );
+                }
+                if i % 2 == 0 {
+                    draw_ellipse(p.x - 4., p.y - 1., 5., 6., 0., stage_color(65, 54, 45));
+                } else {
+                    stage_line(p + vec2(10., -8.), p + vec2(9., -13.), 2., GOLD);
+                    stage_line(p + vec2(15., -8.), p + vec2(18., -13.), 2., GOLD);
+                }
+            }
+            2 => {
+                draw_ellipse(p.x, p.y, 7., 5., 0., stage_color(222, 204, 170));
+                draw_circle(p.x + 6., p.y - 4., 4., WHITE);
+                draw_triangle(
+                    p + vec2(9., -4.),
+                    p + vec2(14., -2.),
+                    p + vec2(9., 0.),
+                    ORANGE,
+                );
+                draw_circle(p.x + 6., p.y - 8., 2., RED);
+            }
+            3 => {
+                draw_rectangle(p.x - 13., p.y - 9., 26., 18., stage_color(166, 128, 59));
+                draw_rectangle_lines(p.x - 13., p.y - 9., 26., 18., 2., stage_color(114, 86, 42));
+                for y in [-5., 1., 6.] {
+                    stage_line(p + vec2(-12., y), p + vec2(12., y), 1., GOLD);
+                }
+            }
+            _ => {
+                for n in 0..4 {
+                    let x = p.x + n as f32 * 7.;
+                    stage_line(
+                        vec2(x, p.y - 8.),
+                        vec2(x, p.y + 8.),
+                        3.,
+                        stage_color(123, 95, 70),
+                    );
+                }
+                stage_line(
+                    p - vec2(1., 4.),
+                    p + vec2(23., -4.),
+                    2.,
+                    stage_color(149, 115, 76),
+                );
+            }
+        }
+    }
+}
+
+fn draw_player_character(game: &Game, p: Vec2, feedback: Color) {
+    let (heading, stride, moving) = game.player_pose();
+    let d = if heading.length_squared() > 0.1 {
+        heading
+    } else {
+        Vec2::Y
+    };
+    let facing = if d.x < 0. { -1. } else { 1. };
+    let gait = if moving { stride.sin() * 5. } else { 0. };
+    let ink = stage_color(29, 35, 44);
+    let jacket = stage_color(164, 37, 58);
+    let pants = stage_color(65, 78, 96);
+    let skin = stage_color(220, 181, 145);
+    let q = p - vec2(0., if moving { stride.sin().abs() * 2. } else { 0. });
+    draw_ellipse(
+        p.x,
+        p.y + 7.,
+        13.,
+        5.,
+        0.,
+        Color::new(0.02, 0.04, 0.07, 0.38),
+    );
+    for side in [-1., 1.] {
+        let h = q + vec2(side * 4., 2.);
+        let foot = q + vec2(side * 5. + gait * side * facing, 12. + gait * side * 0.5);
+        fx_line(h, foot, 5., pants);
+        draw_ellipse(foot.x, foot.y, 4., 2.7, 0., ink);
+        let hand = q + vec2(side * 10. + gait * side, 0.);
+        fx_line(q + vec2(side * 6., -9.), hand, 5., jacket);
+        draw_circle(hand.x, hand.y, 2.8, skin);
+    }
+    draw_ellipse(q.x, q.y - 5., 9.3, 12., 0., ink);
+    draw_ellipse(q.x, q.y - 5., 8., 11., 0., jacket);
+    if d.y > -0.5 {
+        fx_line(
+            q - vec2(0., 13.),
+            q + vec2(0., 4.),
+            1.2,
+            stage_color(224, 198, 170),
+        );
+    } else {
+        draw_rectangle(q.x - 4., q.y - 11., 8., 10., stage_color(99, 31, 49));
+    }
+    draw_circle(q.x, q.y - 18., 7.5, ink);
+    draw_circle(q.x, q.y - 18., 6.6, skin);
+    draw_ellipse(q.x, q.y - 21., 7., 4., 0., stage_color(63, 40, 42));
+    if d.y >= -0.5 {
+        for x in [-2.4, 2.4] {
+            draw_circle(q.x + x + d.x * 1.1, q.y - 17., 0.8, ink);
+        }
+    }
+    draw_rectangle(q.x - 7., q.y - 12., 14., 2.5, stage_color(239, 209, 157));
+    if game.player_touching_enemy() {
+        draw_circle_lines(p.x, p.y, PLAYER_RADIUS + 4., 2., feedback);
+    }
+}
+fn draw_extra_ally(kind: crate::game::CompanionKind, p: Vec2, heading: Vec2, stride: f32, r: f32) {
+    let d = if heading.length_squared() > 0.1 {
+        heading.normalize_or_zero()
+    } else {
+        Vec2::X
+    };
+    let n = vec2(-d.y, d.x);
+    let ink = stage_color(46, 34, 40);
+    let crimson = stage_color(164, 37, 58);
+    let gold = stage_color(230, 183, 83);
+    let cream = stage_color(224, 212, 184);
+    draw_ellipse(
+        p.x,
+        p.y + r * 0.35,
+        r * 0.7,
+        r * 0.23,
+        0.,
+        Color::new(0.06, 0.06, 0.08, 0.32),
+    );
+    if kind == crate::game::CompanionKind::CrimsonHawk {
+        let q = p - vec2(0., r * 0.6);
+        let flap = 0.65 + 0.35 * (stride + get_time() as f32 * 9.).sin();
+        for side in [-1., 1.] {
+            let wing = q + n * side * r * (0.9 + flap * 0.4) - d * r * 0.25;
+            draw_triangle(
+                q + d * r * 0.18,
+                wing,
+                q - d * r * 0.65 + n * side * r * 0.25,
+                ink,
+            );
+            draw_triangle(
+                q,
+                wing - d * r * 0.05,
+                q - d * r * 0.4 + n * side * r * 0.23,
+                crimson,
+            );
+            for k in 0..3 {
+                let f = (k + 1) as f32 * 0.2;
+                fx_line(q.lerp(wing, f), q.lerp(wing, f) - d * r * 0.3, 1.8, gold);
+            }
+        }
+        draw_ellipse(
+            q.x,
+            q.y,
+            r * 0.55,
+            r * 0.3,
+            d.y.atan2(d.x).to_degrees(),
+            crimson,
+        );
+        let h = q + d * r * 0.45;
+        draw_circle(h.x, h.y, r * 0.24, cream);
+        draw_triangle(h + d * r * 0.47, h + n * r * 0.16, h - n * r * 0.16, gold);
+        draw_circle(h.x + d.x * r * 0.12, h.y + d.y * r * 0.12, r * 0.06, ink);
+    } else {
+        let angle = d.y.atan2(d.x).to_degrees();
+        for along in [-0.40, 0.4] {
+            for side in [-1., 1.] {
+                let hip = p + d * r * along + n * side * r * 0.24;
+                let foot = hip
+                    + d * r * 0.20 * (stride + along * 4. + side * 2.).sin()
+                    + vec2(0., r * 0.32);
+                fx_line(hip, foot, r * 0.14, ink);
+            }
+        }
+        draw_ellipse(p.x, p.y, r * 0.73, r * 0.42, angle, ink);
+        draw_ellipse(p.x, p.y, r * 0.65, r * 0.35, angle, gold);
+        let tail = p - d * r * 0.70;
+        fx_line(tail, tail - d * r * 0.42 + n * r * 0.20, 4., gold);
+        fx_line(
+            tail - d * r * 0.42 + n * r * 0.20,
+            tail - d * r * 0.52 + n * r * 0.38,
+            4.,
+            ink,
+        );
+        let h = p + d * r * 0.65;
+        draw_circle(h.x, h.y, r * 0.32, gold);
+        for side in [-1., 1.] {
+            let ear = h - d * r * 0.19 + n * side * r * 0.27;
+            draw_circle(ear.x, ear.y, r * 0.15, ink);
+            draw_circle(ear.x, ear.y, r * 0.10, cream);
+            let eye = h + d * r * 0.08 + n * side * r * 0.15;
+            draw_circle(eye.x, eye.y, r * 0.04, ink);
+        }
+        let muzzle = h + d * r * 0.21;
+        draw_ellipse(muzzle.x, muzzle.y, r * 0.16, r * 0.12, angle, cream);
+        draw_circle(
+            muzzle.x + d.x * r * 0.10,
+            muzzle.y + d.y * r * 0.10,
+            r * 0.065,
+            ink,
+        );
+        fx_line(
+            p + d * r * 0.33 - n * r * 0.3,
+            p + d * r * 0.33 + n * r * 0.3,
+            r * 0.13,
+            crimson,
+        );
+    }
 }

@@ -138,6 +138,11 @@ fn segment_distance(point: Vec2, start: Vec2, end: Vec2) -> f32 {
 
 #[derive(Debug, Clone, Copy)]
 enum Move {
+    Leap {
+        distance: f32,
+        speed: f32,
+        radius: f32,
+    },
     Dash {
         distance: f32,
         speed: f32,
@@ -709,7 +714,7 @@ impl Brain {
                     center: position,
                     radius,
                 },
-                Move::Dash { distance, .. } => AttackCue::Line {
+                Move::Dash { distance, .. } | Move::Leap { distance, .. } => AttackCue::Line {
                     from: position,
                     to: position + direction(position, target) * distance,
                 },
@@ -740,10 +745,18 @@ impl Brain {
             return 0.0;
         }
         if let Phase::Dash { left, pattern, .. } = self.phase {
-            if let Move::Dash { distance, .. } = pattern.action {
-                return (std::f32::consts::PI * (1.0 - left / distance).clamp(0.0, 1.0))
+            if let Move::Dash { distance, .. } | Move::Leap { distance, .. } = pattern.action {
+                let arc = (std::f32::consts::PI * (1.0 - left / distance).clamp(0., 1.))
                     .sin()
-                    .max(0.0);
+                    .max(0.);
+                return if self.palouse_stage_combat
+                    && kind.is_boss()
+                    && matches!(pattern.action, Move::Dash { .. })
+                {
+                    0.0
+                } else {
+                    arc
+                };
             }
         }
         0.0
@@ -831,6 +844,14 @@ impl Brain {
                         self.palouse_stage_combat,
                         self.palouse_ranged,
                     );
+                    if kind.is_boss() && self.palouse_stage_combat {
+                        p.damage = ((u32::from(p.damage) * (if health > 0.5 { 65 } else { 90 })
+                            + 99)
+                            / 100) as u16;
+                        if matches!(p.action, Move::Dash { .. } | Move::Leap { .. }) {
+                            p.cooldown = p.cooldown.max(if health > 0.5 { 2.4 } else { 1.8 });
+                        }
+                    }
                     if kind.is_boss()
                         && super::collision::blocked_segment(
                             *position,
@@ -901,7 +922,14 @@ impl Brain {
                     } else {
                         kind.radius() + PLAYER_RADIUS + 5.0
                     };
-                    let travel = (distance - keep_space).max(0.0).min(speed * part);
+                    let travel = if self.palouse_stage_combat
+                        && kind == EnemyKind::HuskyBoss
+                        && matches!(p.action, Move::Dash { .. } | Move::Leap { .. })
+                    {
+                        0.
+                    } else {
+                        (distance - keep_space).max(0.0).min(speed * part)
+                    };
                     *position = self.palouse_chase(
                         kind,
                         *position,
@@ -922,9 +950,23 @@ impl Brain {
                     }
                     self.alternate = !self.alternate;
                     match p.action {
-                        Move::Dash { distance, .. } => {
+                        Move::Dash { distance, .. } | Move::Leap { distance, .. } => {
                             if kind.is_boss() {
                                 self.palouse_takeoff = Some((*position, 0.18));
+                            }
+                            let distance = if matches!(p.action, Move::Leap { .. }) {
+                                distance.min(position.distance(target)).max(1.)
+                            } else {
+                                distance
+                            };
+                            // Update leap distance so its altitude starts at zero even at short range.
+                            let mut p = p;
+                            if let Move::Leap { speed, radius, .. } = p.action {
+                                p.action = Move::Leap {
+                                    distance,
+                                    speed,
+                                    radius,
+                                };
                             }
                             self.phase = Phase::Dash {
                                 left: distance,
@@ -935,7 +977,12 @@ impl Brain {
                         }
                         Move::Slam { radius } => {
                             self.palouse_landed(kind, *position, radius);
-                            if position.distance(player) <= radius + PLAYER_RADIUS {
+                            if position.distance(player) <= radius + PLAYER_RADIUS
+                                && (!self.palouse_stage_combat
+                                    || !super::collision::blocked_segment(
+                                        *position, player, 0., scenery,
+                                    ))
+                            {
                                 record_hit(
                                     hit,
                                     EnemyHit::new(p.damage, p.slow, *position, player, p.push),
@@ -978,9 +1025,22 @@ impl Brain {
                     pattern: p,
                     hit: already_hit,
                 } => {
-                    let Move::Dash { speed, .. } = p.action else {
-                        self.recover(p);
-                        continue;
+                    let (speed, leap_radius) = match p.action {
+                        Move::Dash { speed, .. } => (speed, None),
+                        Move::Leap { speed, radius, .. } => (speed, Some(radius)),
+                        _ => {
+                            self.recover(p);
+                            continue;
+                        }
+                    };
+                    let speed = if self.palouse_stage_combat
+                        && kind.is_boss()
+                        && health <= 0.5
+                        && !matches!(kind, EnemyKind::HuskyBoss | EnemyKind::ScooterBoss)
+                    {
+                        speed * if health <= 0.25 { 1.22 } else { 1.12 }
+                    } else {
+                        speed
                     };
                     let distance = (dt * speed).min(left);
                     let before = *position;
@@ -1003,7 +1063,8 @@ impl Brain {
                     } else {
                         0.0
                     };
-                    let hit_now = !already_hit
+                    let hit_now = leap_radius.is_none()
+                        && !already_hit
                         && segment_distance(player, before, *position)
                             <= kind.radius() + PLAYER_RADIUS + claw_reach;
                     if hit_now {
@@ -1012,11 +1073,11 @@ impl Brain {
                     dt -= distance / speed;
                     if distance >= left || position.distance(before) < distance * 0.1 {
                         if kind.is_boss() {
-                            let radius = if kind == EnemyKind::ScooterBoss {
+                            let radius = leap_radius.unwrap_or(if kind == EnemyKind::ScooterBoss {
                                 105.0
                             } else {
                                 62.0
-                            };
+                            });
                             self.palouse_landed(kind, *position, radius);
                             if !already_hit
                                 && !hit_now
@@ -1057,7 +1118,13 @@ impl Brain {
     }
     fn recover(&mut self, p: Pattern) {
         self.cooldown = p.cooldown;
-        self.phase = Phase::Recover { left: 0.35 };
+        self.phase = Phase::Recover {
+            left: if self.palouse_stage_combat && matches!(p.action, Move::Leap { .. }) {
+                0.65
+            } else {
+                0.35
+            },
+        };
     }
 }
 
@@ -1079,6 +1146,15 @@ fn phase_pattern(kind: EnemyKind, alternate: bool, health: f32) -> Pattern {
     p.windup = (p.windup * [1.0, 0.98, 0.95, 0.90][phase]).max(0.35);
     p.damage = p.damage.saturating_add((phase as u16) * 3);
     p.action = match p.action {
+        Move::Leap {
+            distance,
+            speed,
+            radius,
+        } => Move::Leap {
+            distance,
+            speed: speed * (1. + phase as f32 * 0.08),
+            radius: radius + phase as f32 * 8.,
+        },
         Move::Dash { distance, speed } => Move::Dash {
             distance,
             speed: speed * (1.0 + phase as f32 * 0.08),
@@ -1413,6 +1489,61 @@ fn palouse_combat_pattern(
     stage_combat: bool,
     ranged: bool,
 ) -> Pattern {
+    if stage_combat && kind == EnemyKind::HuskyBoss {
+        let rage = if health <= 0.25 {
+            2
+        } else if health <= 0.5 {
+            1
+        } else {
+            0
+        };
+        p.cooldown = [1.65, 1.15, 0.85][rage];
+        p.slow = 0.;
+        p.push = 24.;
+        match (index % 5, distance) {
+            (0, d) if d < 100. => {
+                p.range = 100.;
+                p.action = Move::Slam { radius: 88. };
+                p.windup = 0.22;
+                p.damage = 17;
+            }
+            (1, d) if d < 175. => {
+                p.range = 175.;
+                p.action = Move::Slam { radius: 160. };
+                p.windup = 0.48;
+                p.damage = 20;
+                p.push = 38.;
+            }
+            (2, _) => {
+                p.range = 270.;
+                p.action = Move::Leap {
+                    distance: 285.,
+                    speed: 320. + rage as f32 * 45.,
+                    radius: 115.,
+                };
+                p.windup = 0.30;
+                p.damage = 19;
+            }
+            (3, d) if d < 130. => {
+                p.range = 130.;
+                p.action = Move::Slam { radius: 112. };
+                p.windup = 0.34;
+                p.slow = 0.35;
+                p.damage = 16;
+            }
+            _ => {
+                p.range = 370.;
+                p.action = Move::Dash {
+                    distance: 400.,
+                    speed: 550. + rage as f32 * 80.,
+                };
+                p.windup = 0.65;
+                p.damage = 22;
+            }
+        }
+        p.damage += rage as u16 * 2;
+        return p;
+    }
     if rage_active(kind, health) {
         return rage_attack(p, kind, health, distance, index % 2 != 0);
     }
@@ -1614,4 +1745,16 @@ mod scooter_v019_tests {
         assert!(hit.is_none());
         assert!(p.x > 100.);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn palouse_v024_husky_has_distinct_pounce_and_airborne_attack() {
+    let k = EnemyKind::HuskyBoss;
+    let base = phase_pattern(k, false, 1.);
+    let p = palouse_combat_pattern(base, k, 1., 230., 2, true, false);
+    let q = palouse_combat_pattern(base, k, 1., 250., 4, true, false);
+    assert!(matches!(p.action, Move::Leap { .. }));
+    assert!(matches!(q.action, Move::Dash { .. }));
+    assert!(q.windup >= 0.6);
 }
