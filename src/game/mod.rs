@@ -313,6 +313,14 @@ impl Game {
                 {
                     self.projectiles.push(shot);
                 }
+                self.defeated += self
+                    .arsenal
+                    .tick(delta_time, player_position, &mut self.enemies);
+                self.pending_sfx.extend(self.enemies.drain_sfx());
+                if self.enemies.victory_ready() {
+                    self.screen = Screen::Victory;
+                }
+                
 
                 let dmg_count_before = self.enemies.damage_numbers().len();
                 let defeated_before = self.defeated;
