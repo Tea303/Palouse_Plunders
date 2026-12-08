@@ -73,9 +73,11 @@ async fn main() {
         // Keep BGM synchronized with Menu vs. current Stage
         let desired_bgm = match game.screen() {
             Screen::Menu => BgmTrack::Menu,
+            Screen::GameOver => BgmTrack::GameOver,
             _ => BgmTrack::Stage(world.stage()),
         };
         audio.set_bgm(desired_bgm);
+        audio.set_bgm_ducked(matches!(game.screen(), Screen::Paused));
 
         for sfx in game.drain_sfx() {
             audio.play_sfx(sfx);
