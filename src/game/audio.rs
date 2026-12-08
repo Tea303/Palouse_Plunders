@@ -82,7 +82,7 @@ impl AudioManager {
             bgm_muted: false,
             master_volume: 1.0,
             bgm_volume: 0.4,
-            sfx_volume: 0.8,
+            sfx_volume: 0.4,
             sfx_cooldown: 0.06,
         }
     }
