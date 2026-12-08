@@ -2,10 +2,14 @@ use std::collections::HashMap;
 use macroquad::audio::{load_sound, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
 use macroquad::prelude::get_time;
 
+use crate::game::enemy::EnemyKind;
+
 #[derive(Hash, Eq, PartialEq, Clone, Copy, Debug)]
 pub enum Sfx {
-    Hit,
-    // Add more later: Shoot, Kill, UiClick, etc.
+    EnemyHit(EnemyKind),
+    EnemyDeath,
+    PlayerHit,
+    PlayerDeath,
 }
 
 pub struct AudioManager {
@@ -19,12 +23,31 @@ pub struct AudioManager {
 }
 
 impl AudioManager {
-    /// Asynchronously loads all audio assets at startup.
     pub async fn load() -> Self {
         let mut sfx = HashMap::new();
 
-        if let Ok(hit) = load_sound("assets/audio/squirlHit.wav").await {
-            sfx.insert(Sfx::Hit, hit);
+        // Universal sounds
+        let universal_files = [
+            (Sfx::PlayerHit, "assets/audio/player_hit.wav"),
+            (Sfx::PlayerDeath, "assets/audio/player_death.wav"),
+            (Sfx::EnemyDeath, "assets/audio/enemy_death.wav"),
+        ];
+
+        for (key, path) in universal_files {
+            if let Ok(sound) = load_sound(path).await {
+                sfx.insert(key, sound);
+            }
+        }
+
+        // Per-enemy hit sounds (add more EnemyKind entries here as you create their .wav files)
+        let enemy_hit_files = [
+            (EnemyKind::Squirrel, "assets/audio/squirrel_hit.wav"),
+        ];
+
+        for (kind, path) in enemy_hit_files {
+            if let Ok(sound) = load_sound(path).await {
+                sfx.insert(Sfx::EnemyHit(kind), sound);
+            }
         }
 
         let bgm = load_sound("assets/audio/bgm.ogg").await.ok();
@@ -36,19 +59,27 @@ impl AudioManager {
             master_volume: 1.0,
             bgm_volume: 0.4,
             sfx_volume: 0.8,
-            sfx_cooldown: 0.06, // 60ms minimum gap between identical sounds
+            sfx_cooldown: 0.06,
         }
     }
 
     pub fn play_sfx(&mut self, effect: Sfx) {
+        // Fall back to Squirrel's hit sound if this enemy doesn't have its own .wav yet
+        let resolved = match effect {
+            Sfx::EnemyHit(kind) if !self.sfx.contains_key(&Sfx::EnemyHit(kind)) => {
+                Sfx::EnemyHit(EnemyKind::Squirrel)
+            }
+            other => other,
+        };
+
         let now = get_time();
-        if let Some(&last) = self.last_played.get(&effect) {
+        if let Some(&last) = self.last_played.get(&resolved) {
             if now - last < self.sfx_cooldown {
-                return; // Skip to prevent volume spikes
+                return;
             }
         }
 
-        if let Some(sound) = self.sfx.get(&effect) {
+        if let Some(sound) = self.sfx.get(&resolved) {
             play_sound(
                 sound,
                 PlaySoundParams {
@@ -56,7 +87,7 @@ impl AudioManager {
                     volume: (self.master_volume * self.sfx_volume).clamp(0.0, 1.0),
                 },
             );
-            self.last_played.insert(effect, now);
+            self.last_played.insert(resolved, now);
         }
     }
 

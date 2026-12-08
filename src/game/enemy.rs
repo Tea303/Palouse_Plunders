@@ -1,6 +1,6 @@
 use macroquad::prelude::{Vec2, vec2};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnemyKind {
     FratGuy,
     WsuPolice,
@@ -535,6 +535,7 @@ pub struct EnemyField {
     hostile_shots: Vec<HostileShot>,
     pending_hit: Option<EnemyHit>,
     damage_numbers: Vec<DamageNumber>,
+    pending_sfx: Vec<super::audio::Sfx>,
 }
 
 impl Default for EnemyField {
@@ -550,6 +551,7 @@ impl Default for EnemyField {
             hostile_shots: Vec::new(),
             pending_hit: None,
             damage_numbers: Vec::new(),
+            pending_sfx: Vec::new(),
         }
     }
 }
@@ -582,6 +584,9 @@ impl EnemyField {
     }
     pub fn damage_numbers(&self) -> &[DamageNumber] {
         &self.damage_numbers
+    }
+    pub(super) fn drain_sfx(&mut self) -> Vec<super::audio::Sfx> {
+        std::mem::take(&mut self.pending_sfx)
     }
     pub(super) fn tick_damage_numbers(&mut self, dt: f32) {
         let dt = dt.max(0.0);
@@ -726,6 +731,7 @@ impl EnemyField {
     /// Damages the indexed enemy and removes it if its health reaches zero.
     fn damage_enemy(&mut self, index: usize, amount: u16) -> bool {
         let enemy = &mut self.active[index];
+        let kind = enemy.kind();
         let boss = enemy.kind().is_boss();
         // Armor is rounded up so low-level weapons always make progress.
         let effective = if boss {
@@ -750,6 +756,11 @@ impl EnemyField {
                 remaining: DamageNumber::DURATION,
                 boss,
             });
+            if defeated {
+                self.pending_sfx.push(super::audio::Sfx::EnemyDeath);
+            } else {
+                self.pending_sfx.push(super::audio::Sfx::EnemyHit(kind));
+            }
         }
         if defeated {
             self.active.remove(index);

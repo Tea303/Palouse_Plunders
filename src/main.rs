@@ -22,10 +22,7 @@ async fn main() {
 
     loop {
 
-        //Temp audio control for testing
-        if is_key_pressed(KeyCode::P) {
-            audio.play_sfx(Sfx::Hit);
-        }
+        //mute audio control with M key
         if is_key_pressed(KeyCode::M) {
             if bgm_playing {
                 audio.stop_bgm();
@@ -78,6 +75,10 @@ async fn main() {
         };
         if !game.update_with_scenery(input, get_frame_time(), world.size(), &scenery) {
             break;
+        }
+
+        for sfx in game.drain_sfx() {
+            audio.play_sfx(sfx);
         }
 
         ui::draw(&game, &world);
