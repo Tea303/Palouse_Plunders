@@ -672,12 +672,12 @@ impl PalouseLoadout {
         }
         if fx.id == 10 {
             fx.phase = 3;
-            fx.life = 1.8;
+            fx.life = 2.0 + 0.15 * (fx.level - 1) as f32;
         }
         let slow = if fx.id == 6 {
             0.53 - 0.06 * (fx.level - 1) as f32
         } else if fx.id == 10 {
-            0.63 - 0.11 * (fx.level - 1) as f32
+            0.45 - 0.075 * (fx.level - 1) as f32
         } else {
             1.
         };
@@ -696,6 +696,16 @@ impl PalouseLoadout {
             fx.id == 6,
             scenery,
         );
+        // Frost is a ground-level cold aura, not a line-of-sight projectile.
+        // Every enemy inside the displayed radius receives its slowdown.
+        if fx.id == 10 {
+            enemies.palouse_slow_area(
+                fx.center,
+                fx.radius,
+                slow,
+                1.25 + 0.20 * (fx.level - 1) as f32,
+            );
+        }
         if fx.id == 3 {
             // Two distinct nearby impact clusters, lower damage per secondary blast.
             let d = (fx.center - fx.from).normalize_or_zero();
@@ -740,7 +750,10 @@ impl PalouseLoadout {
                 }
             } else if fx.phase == 1
                 && fx.age < fx.life
-                && enemies.overlaps_circle(fx.center, fx.radius)
+                && enemies.active().iter().any(|e| {
+                    e.position().distance(fx.center) <= fx.radius + e.kind().radius()
+                        && !super::collision::blocked_segment(fx.center, e.position(), 0., scenery)
+                })
             {
                 fx.phase = 4;
                 fx.age = 0.;
@@ -755,19 +768,21 @@ impl PalouseLoadout {
                 let slow = if fx.id == 6 {
                     0.53 - 0.06 * (fx.level - 1) as f32
                 } else {
-                    0.63 - 0.11 * (fx.level - 1) as f32
+                    0.45 - 0.075 * (fx.level - 1) as f32
                 };
                 // A lingering field reapplies a brief slow, not repeated damage.
-                enemies.palouse_ability_area(
-                    fx.center,
-                    fx.radius,
-                    0,
-                    slow,
-                    0.28,
-                    0.,
-                    fx.id == 6,
-                    scenery,
-                );
+                if fx.id == 10 {
+                    enemies.palouse_slow_area(
+                        fx.center,
+                        fx.radius,
+                        slow,
+                        1.25 + 0.20 * (fx.level - 1) as f32,
+                    );
+                } else {
+                    enemies.palouse_ability_area(
+                        fx.center, fx.radius, 0, slow, 0.85, 0., true, scenery,
+                    );
+                }
             }
         }
         self.effects.retain(|fx| fx.age < fx.life);
@@ -779,7 +794,11 @@ impl PalouseLoadout {
             let radius = w.radius * (1. + 0.12 * (level - 1) as f32);
             let target = if id < 8 {
                 Self::target(enemies, origin, w.range, radius, scenery)
-            } else if enemies.overlaps_circle(origin, radius) {
+            } else if enemies.active().iter().any(|e| {
+                e.position().distance(origin) <= radius + e.kind().radius()
+                    && (id == 10
+                        || !super::collision::blocked_segment(origin, e.position(), 0., scenery))
+            }) {
                 Some(origin)
             } else {
                 None

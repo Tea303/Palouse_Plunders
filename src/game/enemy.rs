@@ -921,6 +921,13 @@ impl EnemyField {
     }
 
     /// Damages the indexed enemy and removes it if its health reaches zero.
+    pub(super) fn companion_strike(&mut self, id: usize, amount: u16) -> u32 {
+        if let Some(i) = self.active.iter().position(|e| e.identity() == id) {
+            u32::from(self.damage_enemy(i, amount))
+        } else {
+            0
+        }
+    }
     fn damage_enemy(&mut self, index: usize, amount: u16) -> bool {
         let enemy = &mut self.active[index];
         let boss = enemy.kind().is_boss();
@@ -1020,6 +1027,23 @@ impl EnemyField {
                 scenery,
             );
         }
+    }
+
+    // Presentation-only simulation after death: no spawning, timer, XP, or damage accounting.
+    pub(super) fn death_background(
+        &mut self,
+        dt: f32,
+        player: Vec2,
+        scenery: &[super::environment::Scenery],
+    ) {
+        let dt = dt.clamp(0., 0.05);
+        self.advance_all(player, dt, scenery);
+        self.pending_hit = None;
+        for (_, left) in &mut self.poofs {
+            *left -= dt;
+        }
+        self.poofs.retain(|(_, left)| *left > 0.);
+        self.tick_damage_numbers(dt);
     }
 
     fn advance_all(
@@ -1598,5 +1622,58 @@ mod duration_regression_v018 {
             f.update(30., size, center);
             assert!(f.active().is_empty());
         }
+    }
+}
+
+#[cfg(test)]
+mod palouse_v021_status_tests {
+    use super::*;
+    #[test]
+    fn frost_slow_measurably_reduces_enemy_displacement_and_expires() {
+        let mut regular = WaveEnemy::new(EnemyKind::Squirrel, Vec2::ZERO, 100, 80.);
+        let mut chilled = WaveEnemy::new(EnemyKind::Squirrel, Vec2::ZERO, 100, 80.);
+        let target = vec2(1200., 0.);
+        let mut shots = Vec::new();
+        let mut hit = None;
+        chilled.palouse_slow(0.35, 1.0);
+        regular.combat_step(target, 0.5, &[], &mut shots, &mut hit);
+        chilled.combat_step(target, 0.5, &[], &mut shots, &mut hit);
+        assert!(chilled.position().x < regular.position().x * 0.40);
+        chilled.combat_step(target, 0.5, &[], &mut shots, &mut hit);
+        assert!(!chilled.palouse_slowed());
+        let before = chilled.position().x;
+        chilled.combat_step(target, 0.5, &[], &mut shots, &mut hit);
+        assert!((chilled.position().x - before - 40.).abs() < 0.01);
+    }
+    #[test]
+    fn frost_field_refreshes_slow_and_bosses_resist() {
+        let mut field = EnemyField::default();
+        field.active.push(Box::new(WaveEnemy::new(
+            EnemyKind::Squirrel,
+            vec2(40., 0.),
+            100,
+            80.,
+        )));
+        field.active.push(Box::new(WaveEnemy::new(
+            EnemyKind::HuskyBoss,
+            vec2(60., 0.),
+            600,
+            100.,
+        )));
+        field.active.push(Box::new(WaveEnemy::new(
+            EnemyKind::Squirrel,
+            vec2(700., 0.),
+            100,
+            80.,
+        )));
+        field.palouse_slow_area(Vec2::ZERO, 220., 0.35, 1.5);
+        assert!(field.active[0].palouse_slowed() && field.active[1].palouse_slowed());
+        assert!(!field.active[2].palouse_slowed());
+        let boss = vec2(60., 0.);
+        let before = field.active[1].position();
+        field.advance_all(vec2(1600., 0.), 0.2, &[]);
+        assert!(field.active[1].position().distance(before) >= 15.0);
+        assert!(field.active[0].position().x < 46.0);
+        assert!(boss.x == 60.);
     }
 }

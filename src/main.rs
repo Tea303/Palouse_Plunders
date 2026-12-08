@@ -8,6 +8,7 @@ use macroquad::prelude::*;
 async fn main() {
     ui::load_palouse_fonts().await;
     let mut game = Game::default();
+    game.select_companion(game::CompanionKind::Fox);
     let mut world = WorldMap::new(game::stage::Stage::Fields);
     let mut scenery = world.obstacles();
     game.select_stage(world.stage());
@@ -15,6 +16,15 @@ async fn main() {
     loop {
         let frame_start = std::time::Instant::now();
         if game.screen() == game::Screen::Menu {
+            if let Some(kind) = if is_key_pressed(KeyCode::F) {
+                Some(game::CompanionKind::Fox)
+            } else if is_key_pressed(KeyCode::B) {
+                Some(game::CompanionKind::Butch)
+            } else {
+                ui::menu_companion_click()
+            } {
+                game.select_companion(kind);
+            }
             if let Some(minutes) = if is_key_pressed(KeyCode::Key4) {
                 Some(5)
             } else if is_key_pressed(KeyCode::Key5) {
@@ -81,7 +91,8 @@ async fn main() {
             enter: is_key_pressed(KeyCode::Enter)
                 || (game.screen() == game::Screen::Menu && ui::menu_start_clicked())
                 || (game.screen() == game::Screen::UpgradeSelection && ui::palouse_skip_click()),
-            escape: is_key_pressed(KeyCode::Escape),
+            escape: is_key_pressed(KeyCode::Escape)
+                || (game.screen() == game::Screen::GameOver && ui::death_menu_clicked(&game)),
             movement: vec2(
                 axis(KeyCode::D, KeyCode::Right) - axis(KeyCode::A, KeyCode::Left),
                 axis(KeyCode::S, KeyCode::Down) - axis(KeyCode::W, KeyCode::Up),
@@ -113,6 +124,9 @@ async fn main() {
         ) && game.screen() == game::Screen::Playing
         {
             ui::palouse_new_lighting();
+        }
+        if game.screen() == game::Screen::GameOver {
+            game.death_cinematic(get_frame_time(), &scenery);
         }
         ui::draw(&game, &world);
         let cap = std::time::Duration::from_secs_f64(1.0 / 240.0);

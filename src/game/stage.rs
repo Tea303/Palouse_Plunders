@@ -63,8 +63,40 @@ impl Stage {
             Self::Downtown => [PoliceBoss, CartBoss, KegKing][i],
         })
     }
+    pub fn layout_scale(self) -> f32 {
+        if self == Self::Fields { 1. } else { 1.5 }
+    }
+    pub fn spawn_point(self, arena: Vec2) -> Vec2 {
+        if arena.x < 3200. {
+            return arena * 0.5;
+        }
+        let p = match self {
+            Self::Campus => vec2(1400., 1014.3),
+            Self::Downtown => vec2(1440., 1195.),
+            Self::Fields => vec2(1600., 1200.),
+        };
+        p * vec2(arena.x / 3200., arena.y / 2400.)
+    }
+    pub fn obstacles_for_size(self, arena: Vec2) -> Vec<Scenery> {
+        let factor = if self == Self::Fields {
+            Vec2::ONE
+        } else {
+            vec2(arena.x / 3200., arena.y / 2400.)
+        };
+        let mut result = self.obstacles();
+        for o in &mut result {
+            let r = o.bounds;
+            o.bounds = Rect::new(
+                r.x * factor.x,
+                r.y * factor.y,
+                r.w * factor.x,
+                r.h * factor.y,
+            );
+        }
+        result
+    }
     pub fn spawn_near(self, player: Vec2, arena: Vec2, n: usize, radius: f32) -> Option<Vec2> {
-        let obstacles = self.obstacles();
+        let obstacles = self.obstacles_for_size(arena);
         // PALOUSE_RANDOM_SPAWNS_V016: mix local-ring and map-wide samples.
         let margin = Vec2::splat(radius + 10.0);
         if arena.x > 2.0 * margin.x && arena.y > 2.0 * margin.y {
@@ -244,406 +276,365 @@ const FIELDS: &[Landmark] = &[
     mark("Farmstead", Style::Farmhouse, 1250.0, 1750.0, 170.0, 120.0),
 ];
 const CAMPUS: &[Landmark] = &[
-    mark("Honors Hall", Style::Academic, 165.0, 470.0, 160.0, 145.0),
+    mark("Honors Hall", Style::Academic, 171.4, 537.1, 131.4, 151.4),
     mark(
         "McCroskey Hall",
         Style::Academic,
-        515.0,
-        400.0,
-        130.0,
-        135.0,
+        517.1,
+        442.9,
+        102.9,
+        114.3,
     ),
-    mark("Thompson Hall", Style::Thompson, 490.0, 690.0, 145.0, 185.0),
-    mark("Goertzen Hall", Style::Academic, 420.0, 925.0, 170.0, 125.0),
-    mark("Morrill Hall", Style::Academic, 520.0, 1100.0, 130.0, 110.0),
-    mark("Murrow Hall", Style::Academic, 720.0, 855.0, 205.0, 195.0),
-    mark("Avery Hall", Style::Academic, 825.0, 505.0, 205.0, 105.0),
-    mark("Bryan Hall", Style::ClockTower, 1000.0, 665.0, 165.0, 210.0),
+    mark("Thompson Hall", Style::Thompson, 514.3, 711.4, 85.7, 160.0),
+    mark("Goertzen Hall", Style::Academic, 460.0, 928.6, 120.0, 105.7),
+    mark("Morrill Hall", Style::Academic, 500.0, 1108.6, 65.7, 105.7),
+    mark("Murrow Hall", Style::Academic, 651.4, 880.0, 194.3, 211.4),
+    mark("Avery Hall", Style::Academic, 808.6, 545.7, 185.7, 54.3),
+    mark("Bryan Hall", Style::ClockTower, 917.1, 645.7, 105.7, 197.1),
     mark(
         "Kimbrough Hall",
         Style::Academic,
-        1050.0,
-        265.0,
-        205.0,
-        175.0,
+        948.6,
+        340.0,
+        208.6,
+        157.1,
     ),
-    mark(
-        "Van Doren Hall",
-        Style::Academic,
-        1190.0,
-        510.0,
-        125.0,
-        105.0,
-    ),
+    mark("Van Doren Hall", Style::Academic, 1120.0, 540.0, 94.3, 74.3),
     mark(
         "Holland Library",
         Style::Library,
-        1320.0,
-        665.0,
-        190.0,
-        300.0,
+        1208.6,
+        657.1,
+        134.3,
+        280.0,
     ),
     mark(
         "Terrell Library",
         Style::Library,
-        1550.0,
-        785.0,
-        145.0,
-        180.0,
+        1368.6,
+        782.9,
+        142.9,
+        168.6,
     ),
     mark(
         "CUB / The Bookie",
         Style::Glass,
-        1740.0,
-        795.0,
-        430.0,
-        230.0,
+        1537.1,
+        757.1,
+        388.6,
+        211.4,
     ),
-    mark("Bohler Gym", Style::Academic, 1850.0, 195.0, 230.0, 220.0),
+    mark("Bohler Gym", Style::Academic, 1657.1, 117.1, 200.0, 168.6),
     mark(
         "Hollingbery Fieldhouse",
         Style::Academic,
-        2140.0,
-        130.0,
-        155.0,
-        285.0,
+        1400.0,
+        28.6,
+        197.1,
+        300.0,
     ),
-    mark("Smith Gym", Style::Academic, 1320.0, 180.0, 165.0, 180.0),
+    mark("Smith Gym", Style::Academic, 1208.6, 120.0, 162.9, 165.7),
     mark(
         "Cougar Football Complex",
         Style::Academic,
-        2235.0,
-        490.0,
-        125.0,
-        210.0,
+        1894.3,
+        351.4,
+        120.0,
+        340.0,
     ),
     mark(
         "Martin Stadium / Gesa Field",
         Style::Stadium,
-        2405.0,
-        420.0,
-        455.0,
-        480.0,
+        2028.6,
+        322.9,
+        557.1,
+        454.3,
     ),
-    mark(
-        "College Hall",
-        Style::Academic,
-        1240.0,
-        1245.0,
-        220.0,
-        120.0,
-    ),
+    mark("College Hall", Style::Academic, 1114.3, 1060.0, 208.6, 82.9),
     mark(
         "Wilson-Short Hall",
         Style::Academic,
-        1735.0,
-        1250.0,
-        190.0,
-        145.0,
+        1602.9,
+        1080.0,
+        168.6,
+        131.4,
     ),
     mark(
         "Jordan Schnitzer Museum",
         Style::Glass,
-        1970.0,
-        1250.0,
-        155.0,
-        150.0,
+        1845.7,
+        1088.6,
+        191.4,
+        82.9,
     ),
-    mark("Smith CUE", Style::Glass, 1950.0, 1470.0, 230.0, 240.0),
+    mark("Smith CUE", Style::Glass, 1840.0, 1228.6, 151.4, 222.9),
     mark(
         "Fine Arts Center",
         Style::Academic,
-        2260.0,
-        1360.0,
-        300.0,
-        230.0,
+        2091.4,
+        1137.1,
+        254.3,
+        194.3,
     ),
-    mark("Todd Hall", Style::Academic, 1290.0, 1430.0, 350.0, 235.0),
+    mark("Todd Hall", Style::Academic, 1151.4, 1262.9, 331.4, 97.1),
     mark(
         "Johnson Tower",
         Style::Academic,
-        1690.0,
-        1450.0,
-        185.0,
-        195.0,
+        1500.0,
+        1348.6,
+        217.1,
+        94.3,
     ),
     mark(
         "Eastlick Hall",
         Style::Academic,
-        710.0,
-        1370.0,
-        190.0,
-        200.0,
+        648.6,
+        1237.1,
+        137.1,
+        168.6,
     ),
-    mark("Heald Hall", Style::Academic, 720.0, 1620.0, 215.0, 110.0),
-    mark("Fulmer Hall", Style::Academic, 1260.0, 1735.0, 290.0, 125.0),
+    mark("Heald Hall", Style::Academic, 660.0, 1428.6, 194.3, 97.1),
+    mark("Fulmer Hall", Style::Academic, 1114.3, 1482.9, 442.9, 108.6),
     mark(
         "Carpenter Hall",
         Style::Academic,
-        180.0,
-        1390.0,
-        190.0,
-        165.0,
+        145.7,
+        1225.7,
+        108.6,
+        162.9,
     ),
-    mark("Daggy Hall", Style::Academic, 420.0, 1425.0, 200.0, 250.0),
-    mark("Sloan Hall", Style::Academic, 190.0, 880.0, 150.0, 260.0),
-    mark("Dana Hall", Style::Academic, 190.0, 1180.0, 150.0, 140.0),
+    mark("Daggy Hall", Style::Academic, 265.7, 1274.3, 245.7, 271.4),
     mark(
         "Webster Hall",
         Style::Academic,
-        1460.0,
-        1950.0,
-        250.0,
-        175.0,
+        1311.4,
+        1722.9,
+        417.1,
+        111.4,
     ),
     mark(
         "Cleveland Hall",
         Style::Academic,
-        610.0,
-        1905.0,
-        245.0,
-        135.0,
+        571.4,
+        1717.1,
+        271.4,
+        117.1,
     ),
-    mark("The Spark", Style::Glass, 805.0, 2150.0, 205.0, 155.0),
+    mark("The Spark", Style::Glass, 742.9, 1900.0, 188.6, 191.4),
     mark(
-        "Owen Science Library",
-        Style::Library,
-        1800.0,
-        1950.0,
-        210.0,
-        160.0,
-    ),
-    mark(
-        "Stevens Hall",
+        "Stimson Hall",
         Style::Academic,
-        1030.0,
-        1915.0,
-        160.0,
-        125.0,
-    ),
-    mark(
-        "Lighty Student Services",
-        Style::Glass,
-        2750.0,
-        1230.0,
-        210.0,
-        220.0,
-    ),
-    mark(
-        "French Administration",
-        Style::Academic,
-        2740.0,
-        1510.0,
-        240.0,
-        165.0,
+        1031.4,
+        1700.0,
+        214.3,
+        128.6,
     ),
     mark(
         "Chinook Student Center",
         Style::Academic,
-        710.0,
-        190.0,
-        260.0,
-        210.0,
+        871.4,
+        140.0,
+        257.1,
+        180.0,
     ),
     mark(
-        "Stimson Hall",
+        "French Administration",
         Style::Academic,
-        1070.0,
-        2120.0,
-        200.0,
-        110.0,
+        2702.9,
+        1002.9,
+        362.9,
+        208.6,
     ),
+    mark("McCoy Hall", Style::Academic, 2151.4, 1762.9, 194.3, 371.4),
+    mark("Bustad Hall", Style::Academic, 2397.1, 1671.4, 291.4, 202.9),
+    mark("Wegner Hall", Style::Academic, 1891.4, 1905.7, 220.0, 140.0),
     mark(
-        "Smith Center Garage",
-        Style::Library,
-        2050.0,
-        1780.0,
-        220.0,
-        150.0,
+        "Washington Building",
+        Style::Academic,
+        651.4,
+        2200.0,
+        140.0,
+        154.3,
     ),
-    mark("", Style::Tree, 110.0, 250.0, 42.0, 36.0),
-    mark("", Style::Tree, 350.0, 440.0, 42.0, 36.0),
-    mark("", Style::Tree, 660.0, 590.0, 42.0, 36.0),
-    mark("", Style::Tree, 825.0, 690.0, 42.0, 36.0),
-    mark("", Style::Tree, 1175.0, 975.0, 42.0, 36.0),
-    mark("", Style::Tree, 2700.0, 100.0, 42.0, 36.0),
-    mark("", Style::Tree, 2840.0, 250.0, 42.0, 36.0),
-    mark("", Style::Tree, 111.0, 680.0, 42.0, 36.0),
-    mark("", Style::Tree, 95.0, 1700.0, 42.0, 36.0),
-    mark("", Style::Tree, 640.0, 1280.0, 42.0, 36.0),
-    mark("", Style::Tree, 2460.0, 1800.0, 42.0, 36.0),
-    mark("", Style::Tree, 2730.0, 2010.0, 42.0, 36.0),
-    mark("", Style::Tree, 2050.0, 2170.0, 42.0, 36.0),
-    mark("", Style::Tree, 3080.0, 2200.0, 42.0, 36.0),
-    mark("", Style::Tree, 3050.0, 900.0, 42.0, 36.0),
-    mark("", Style::Tree, 460.0, 2100.0, 42.0, 36.0),
-    mark("", Style::Tree, 120.0, 2210.0, 42.0, 36.0),
-    mark("", Style::Tree, 1610.0, 2200.0, 42.0, 36.0),
-    mark("", Style::Tree, 2340.0, 2010.0, 42.0, 36.0),
-    mark("", Style::Tree, 520.0, 1900.0, 42.0, 36.0),
 ];
 const CAMPUS_PAVEMENT: &[Rect] = &[
-    rect(980., 1060., 1410., 170.),
-    rect(2920., 0., 130., 2400.),
-    rect(370., 80., 95., 2320.),
-    rect(90., 1810., 2100., 100.),
-    rect(2350., 1030., 850., 130.),
-    rect(2140., 1170., 95., 570.),
-    rect(1165., 620., 110., 600.),
-    rect(1510., 665., 210., 380.),
-    rect(1550., 1140., 150., 285.),
-    rect(950., 1260., 110., 530.),
+    rect(37.1, 454.3, 65.7, 1157.1),
+    rect(114.3, 1571.4, 1760.0, 68.6),
+    rect(1042.9, 971.4, 1417.1, 85.7),
+    rect(1054.3, 634.3, 85.7, 331.4),
+    rect(942.9, 857.1, 111.4, 108.6),
+    rect(1485.7, 971.4, 51.4, 102.9),
+    rect(2580.0, 814.3, 74.3, 500.0),
+    rect(2628.6, 897.1, 571.4, 71.4),
+    rect(2457.1, 1265.7, 174.3, 77.1),
+    rect(2300.0, 1325.7, 157.1, 111.4),
+    rect(2122.9, 1437.1, 177.1, 125.7),
+    rect(1922.9, 1562.9, 200.0, 137.1),
+    rect(1700.0, 1700.0, 222.9, 145.7),
+    rect(1471.4, 1845.7, 228.6, 137.1),
+    rect(1271.4, 1982.9, 200.0, 151.4),
+    rect(0.0, 2088.6, 1311.4, 71.4),
 ];
 const DOWNTOWN: &[Landmark] = &[
-    mark("Pullman Depot", Style::Academic, 160.0, 100.0, 310.0, 210.0),
-    mark(
-        "Railroad storefronts",
-        Style::Shop,
-        780.0,
-        100.0,
-        370.0,
-        190.0,
-    ),
-    mark("Riverfront shops", Style::Shop, 1250.0, 100.0, 330.0, 190.0),
-    mark(
-        "Historic brick block",
-        Style::Shop,
-        1850.0,
-        100.0,
-        360.0,
-        200.0,
-    ),
-    mark("Railroad Square", Style::Shop, 2250.0, 100.0, 220.0, 200.0),
     mark(
         "Neill Public Library",
         Style::Library,
-        125.0,
-        690.0,
-        355.0,
-        300.0,
+        691.0,
+        449.8,
+        238.2,
+        130.8,
+    ),
+    mark("Pullman Depot", Style::Academic, 852.0, 288.8, 261.6, 93.9),
+    mark(
+        "Gladish Community Center",
+        Style::Academic,
+        26.8,
+        771.8,
+        181.1,
+        301.9,
     ),
     mark(
-        "Grand Avenue shops",
+        "Grand Avenue storefronts",
         Style::Shop,
-        750.0,
-        710.0,
-        225.0,
-        300.0,
+        342.1,
+        583.9,
+        154.3,
+        496.4,
     ),
+    mark("Cougar Plaza", Style::Tree, 734.6, 674.5, 80.5, 73.8),
     mark(
         "Shiki Hibachi Sushi",
         Style::Shiki,
+        748.0,
         1020.0,
-        760.0,
-        245.0,
-        260.0,
-    ),
-    mark(
-        "Main Street storefronts",
-        Style::Shop,
-        1320.0,
-        760.0,
-        220.0,
-        260.0,
-    ),
-    mark("Audian Theatre", Style::Shop, 1690.0, 725.0, 255.0, 310.0),
-    mark("Pups & Cups", Style::Shop, 1990.0, 760.0, 230.0, 260.0),
-    mark(
-        "Pine Street shops",
-        Style::Shop,
-        2255.0,
-        760.0,
-        200.0,
-        260.0,
-    ),
-    mark(
-        "Brelsford WSU Visitor Center",
-        Style::Visitor,
-        2740.0,
-        760.0,
-        350.0,
-        275.0,
-    ),
-    mark(
-        "Historic Main Street block",
-        Style::Shop,
-        150.0,
-        1390.0,
-        330.0,
-        275.0,
+        110.7,
+        97.3,
     ),
     mark(
         "Rico's Public House",
         Style::Shop,
-        1170.0,
-        1390.0,
-        270.0,
-        275.0,
+        872.1,
+        1020.0,
+        114.0,
+        97.3,
     ),
-    mark("Neill's Flowers", Style::Shop, 1490.0, 1390.0, 210.0, 275.0),
-    mark("Town Centre", Style::Flatiron, 1750.0, 1390.0, 280.0, 275.0),
-    mark("Downtown shops", Style::Shop, 2080.0, 1390.0, 360.0, 275.0),
+    mark("Neill's Flowers", Style::Shop, 1006.3, 1016.7, 97.3, 100.6),
     mark(
-        "Main Street corner shops",
+        "Main Street north storefronts",
         Style::Shop,
-        2740.0,
-        1390.0,
-        300.0,
-        275.0,
+        1123.7,
+        1016.7,
+        405.9,
+        100.6,
     ),
+    mark("Audian Theatre", Style::Shop, 2193.7, 956.3, 87.2, 161.0),
     mark(
-        "Paradise Street shops",
+        "Pine Street north storefronts",
         Style::Shop,
-        150.0,
-        1930.0,
-        330.0,
-        230.0,
+        2301.0,
+        1013.3,
+        389.1,
+        104.0,
     ),
     mark(
-        "Brick apartments",
+        "Brelsford WSU Visitor Center",
+        Style::Visitor,
+        3055.8,
+        1184.4,
+        120.8,
+        130.8,
+    ),
+    mark(
+        "Historic Main Street west block",
+        Style::Shop,
+        338.8,
+        1264.9,
+        167.7,
+        211.3,
+    ),
+    mark("Black Cypress", Style::Shop, 862.1, 1281.6, 147.6, 144.2),
+    mark(
+        "Main Street south storefronts",
+        Style::Shop,
+        1023.1,
+        1281.6,
+        503.1,
+        147.6,
+    ),
+    mark(
+        "Main Street east block",
+        Style::Shop,
+        1700.6,
+        1301.8,
+        379.0,
+        144.2,
+    ),
+    mark("Pups & Cups", Style::Shop, 1952.2, 1486.3, 127.5, 144.2),
+    mark(
+        "Paradise Street west block",
+        Style::Shop,
+        677.6,
+        1553.3,
+        161.0,
+        137.5,
+    ),
+    mark("Hotel McCoy", Style::Academic, 2522.4, 1590.2, 137.5, 157.7),
+    mark(
+        "Paradise Creek Brewery",
+        Style::Shop,
+        1361.8,
+        1895.5,
+        157.7,
+        161.0,
+    ),
+    mark(
+        "Paradise Street south block",
+        Style::Shop,
+        1707.3,
+        1908.9,
+        365.6,
+        150.9,
+    ),
+    mark(
+        "Riverwalk depot shops",
+        Style::Shop,
+        1707.3,
+        687.9,
+        150.9,
+        87.2,
+    ),
+    mark("Roost", Style::Shop, 2676.7, 1348.7, 100.6, 107.3),
+    mark(
+        "Main Street corner block",
         Style::Academic,
-        800.0,
-        1930.0,
-        350.0,
-        235.0,
+        2200.4,
+        1321.9,
+        130.8,
+        278.4,
     ),
-    mark(
-        "Paradise Street storefronts",
-        Style::Shop,
-        1330.0,
-        1930.0,
-        360.0,
-        210.0,
-    ),
-    mark("Black Cypress", Style::Shop, 1820.0, 1930.0, 250.0, 210.0),
-    mark("Hotel McCoy", Style::Academic, 2210.0, 1930.0, 235.0, 225.0),
-    mark("", Style::Tree, 90.0, 580.0, 42.0, 36.0),
-    mark("", Style::Tree, 780.0, 600.0, 42.0, 36.0),
-    mark("", Style::Tree, 1170.0, 570.0, 42.0, 36.0),
-    mark("", Style::Tree, 1630.0, 575.0, 42.0, 36.0),
-    mark("", Style::Tree, 2080.0, 575.0, 42.0, 36.0),
-    mark("", Style::Tree, 2350.0, 580.0, 42.0, 36.0),
-    mark("", Style::Tree, 2800.0, 580.0, 42.0, 36.0),
-    mark("", Style::Tree, 3070.0, 570.0, 42.0, 36.0),
-    mark("", Style::Tree, 60.0, 1840.0, 42.0, 36.0),
-    mark("", Style::Tree, 3090.0, 1860.0, 42.0, 36.0),
-    mark("", Style::Tree, 110.0, 2210.0, 42.0, 36.0),
-    mark("", Style::Tree, 2480.0, 2200.0, 42.0, 36.0),
 ];
 const DOWNTOWN_PAVEMENT: &[Rect] = &[
-    rect(0., 1080., 3200., 230.),
-    rect(520., 0., 190., 2400.),
-    rect(0., 1740., 3200., 150.),
-    rect(2510., 0., 180., 2400.),
-    rect(0., 570., 3200., 55.),
-    rect(750., 700., 1730., 380.),
-    rect(750., 1320., 1730., 410.),
-    rect(2700., 700., 460., 1030.),
+    rect(530.0, 272.0, 140.9, 1851.6),
+    rect(0.0, 1137.4, 2901.5, 107.3),
+    rect(1556.4, 607.4, 114.0, 1516.1),
+    rect(2093.1, 909.3, 93.9, 875.5),
+    rect(664.2, 1774.7, 1747.6, 100.6),
+    rect(2874.6, 1083.7, 117.4, 201.3),
+    rect(2720.3, 1251.5, 154.3, 167.7),
+    rect(2616.4, 1419.2, 107.3, 154.3),
+    rect(2478.8, 1573.5, 137.5, 211.3),
+    rect(670.9, 583.9, 868.8, 87.2),
 ];
 pub const RIVER_BLOCKS: &[Rect] = &[
-    rect(0.0, 405.0, 520.0, 130.0),
-    rect(710.0, 405.0, 1800.0, 130.0),
-    rect(2690.0, 405.0, 510.0, 130.0),
+    rect(1264.6, 272.0, 147.6, 83.9),
+    rect(1412.2, 332.4, 140.9, 124.1),
+    rect(1670.4, 486.7, 194.5, 104.0),
+    rect(1865.0, 567.2, 228.1, 110.7),
+    rect(2187.0, 684.6, 194.5, 120.8),
+    rect(2381.6, 694.6, 187.79, 97.3),
+    rect(2569.4, 624.2, 187.7, 110.7),
+    rect(2757.2, 553.8, 201.3, 107.3),
+    rect(2958.5, 463.2, 241.5, 117.4),
 ];
 pub fn contains(r: Rect, p: Vec2) -> bool {
     p.x >= r.x && p.y >= r.y && p.x <= r.x + r.w && p.y <= r.y + r.h
@@ -662,7 +653,7 @@ pub fn grass(stage: Stage, p: Vec2) -> bool {
         (p.y - field_road(p.x)).abs() > 70.0
     } else {
         !stage.pavement().iter().any(|r| contains(*r, p))
-            && !(stage == Stage::Downtown && p.y >= 390.0 && p.y <= 550.0)
+            && !(stage == Stage::Downtown && RIVER_BLOCKS.iter().any(|r| contains(*r, p)))
     }
 }
 pub fn wheat(stage: Stage, p: Vec2) -> bool {
@@ -681,7 +672,7 @@ mod tests {
             for (i, a) in scenery.iter().enumerate() {
                 let r = a.bounds;
                 assert!(r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= 3200.0 && r.y + r.h <= 2400.0);
-                assert!(!contains(r, vec2(1600.0, 1200.0)));
+                assert!(!contains(r, stage.spawn_point(vec2(3200., 2400.))));
                 for b in &scenery[i + 1..] {
                     assert!(
                         !intersects(r, b.bounds),
@@ -705,8 +696,14 @@ mod tests {
     }
     #[test]
     fn paved_areas_and_river_do_not_grow_grass() {
-        assert!(!grass(Stage::Campus, vec2(1600.0, 1200.0)));
-        assert!(!grass(Stage::Downtown, vec2(700.0, 470.0)));
+        assert!(!grass(
+            Stage::Campus,
+            Stage::Campus.spawn_point(vec2(3200., 2400.))
+        ));
+        assert!(!grass(
+            Stage::Downtown,
+            Stage::Downtown.spawn_point(vec2(3200., 2400.))
+        ));
         assert!(grass(Stage::Fields, vec2(1600.0, 350.0)));
     }
 }
@@ -789,8 +786,32 @@ mod palouse_v019_map_tests {
                 !stage
                     .obstacles()
                     .iter()
-                    .any(|o| contains(o.bounds, vec2(1600., 1200.)))
+                    .any(|o| contains(o.bounds, stage.spawn_point(vec2(3200., 2400.))))
             );
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn palouse_v021_scaled_map_matches_collision_and_clear_start() {
+    for s in [Stage::Campus, Stage::Downtown] {
+        let arena = vec2(4800., 3600.);
+        let start = s.spawn_point(arena);
+        let base = s.obstacles();
+        let scaled = s.obstacles_for_size(arena);
+        assert_eq!(base.len(), scaled.len());
+        for (a, b) in base.iter().zip(&scaled) {
+            assert!((b.bounds.w - a.bounds.w * 1.5).abs() < 0.01);
+            assert!(!contains(
+                Rect::new(
+                    b.bounds.x - 13.,
+                    b.bounds.y - 13.,
+                    b.bounds.w + 26.,
+                    b.bounds.h + 26.
+                ),
+                start
+            ));
         }
     }
 }

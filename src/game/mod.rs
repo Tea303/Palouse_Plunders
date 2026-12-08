@@ -23,8 +23,265 @@ pub const PLAYER_RADIUS: f32 = 13.0;
 pub const MAX_DAMAGE_UPGRADES: u8 = 3;
 pub const MAX_ATTACK_SPEED_UPGRADES: u8 = 3;
 
+/// One companion per run. None is the internal default for existing headless tests;
+/// the actual game menu selects Fox by default.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum CompanionKind {
+    #[default]
+    None,
+    Fox,
+    Butch,
+}
+impl CompanionKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::Fox => "Pullman Fox",
+            Self::Butch => "Butch",
+        }
+    }
+}
+#[derive(Debug, Clone, Copy)]
+pub struct CompanionStats {
+    pub damage: u16,
+    pub cooldown: f32,
+    pub radius: f32,
+    pub slow: f32,
+    pub slow_time: f32,
+}
+impl CompanionStats {
+    pub fn for_level(kind: CompanionKind, level: u32) -> Self {
+        let n = level.clamp(1, 15) - 1;
+        match kind {
+            CompanionKind::Fox => Self {
+                damage: 3 + (n / 2) as u16,
+                cooldown: (1.65 - n as f32 * 0.045).max(1.0),
+                radius: 150.,
+                slow: 1.,
+                slow_time: 0.,
+            },
+            CompanionKind::Butch => Self {
+                damage: 4 + (n / 3) as u16,
+                cooldown: (3.25 - n as f32 * 0.055).max(2.4),
+                radius: 75. + n as f32 * 2.5,
+                slow: (0.85 - n as f32 * 0.012).max(0.65),
+                slow_time: 0.9 + n as f32 * 0.035,
+            },
+            CompanionKind::None => Self {
+                damage: 0,
+                cooldown: 1.,
+                radius: 0.,
+                slow: 1.,
+                slow_time: 0.,
+            },
+        }
+    }
+}
+#[derive(Debug)]
+pub struct Companion {
+    position: Vec2,
+    heading: Vec2,
+    stride: f32,
+    moving: bool,
+    cooldown: f32,
+    pounce: Option<(usize, f32)>,
+    effect_left: f32,
+    effect_center: Vec2,
+    effect_heading: Vec2,
+}
+impl Default for Companion {
+    fn default() -> Self {
+        Self {
+            position: Vec2::ZERO,
+            heading: Vec2::X,
+            stride: 0.,
+            moving: false,
+            cooldown: 0.,
+            pounce: None,
+            effect_left: 0.,
+            effect_center: Vec2::ZERO,
+            effect_heading: Vec2::X,
+        }
+    }
+}
+impl Companion {
+    pub fn position(&self) -> Vec2 {
+        self.position
+    }
+    pub fn heading(&self) -> Vec2 {
+        self.heading
+    }
+    pub fn stride(&self) -> f32 {
+        self.stride
+    }
+    pub fn moving(&self) -> bool {
+        self.moving
+    }
+    pub fn attack_effect(&self) -> Option<(Vec2, Vec2, f32)> {
+        (self.effect_left > 0.).then_some((
+            self.effect_center,
+            self.effect_heading,
+            (1. - self.effect_left / 0.45).clamp(0., 1.),
+        ))
+    }
+    pub fn pounce_lift(&self) -> f32 {
+        self.pounce.map_or(0., |(_, left)| {
+            (std::f32::consts::PI * (left / 0.38).clamp(0., 1.))
+                .sin()
+                .max(0.)
+        })
+    }
+    fn reset(&mut self, p: Vec2) {
+        *self = Self {
+            position: p,
+            effect_center: p,
+            ..Self::default()
+        };
+    }
+    fn move_towards(
+        &mut self,
+        target: Vec2,
+        speed: f32,
+        dt: f32,
+        scenery: &[environment::Scenery],
+        arena: Vec2,
+    ) {
+        let before = self.position;
+        let inset = (arena * 0.5).min(Vec2::splat(10.));
+        let target = target.clamp(inset, arena - inset);
+        // Small bounded steps keep fast pounces from crossing solid scenery.
+        let mut left = dt.max(0.).min(0.5);
+        while left > 0.00001 {
+            let part = left.min(0.025);
+            self.position =
+                collision::chase_with_scenery(self.position, target, speed * part, 10., scenery);
+            left -= part;
+        }
+        let travel = self.position - before;
+        self.moving = travel.length_squared() > 0.0001;
+        if self.moving {
+            self.heading = travel.normalize_or_zero();
+            self.stride = (self.stride + travel.length() * 0.18) % std::f32::consts::TAU;
+        }
+    }
+    fn impact(&mut self) {
+        self.effect_center = self.position;
+        self.effect_heading = self.heading;
+        self.effect_left = 0.45;
+    }
+    fn tick(
+        &mut self,
+        kind: CompanionKind,
+        level: u32,
+        dt: f32,
+        player: Vec2,
+        arena: Vec2,
+        enemies: &mut EnemyField,
+        scenery: &[environment::Scenery],
+    ) -> u32 {
+        if kind == CompanionKind::None {
+            return 0;
+        }
+        let dt = dt.max(0.);
+        self.cooldown = (self.cooldown - dt).max(0.);
+        self.effect_left = (self.effect_left - dt).max(0.);
+        let stats = CompanionStats::for_level(kind, level);
+        // Keep the companion within a useful distance of the player; never teleport through walls.
+        if self.position.distance(player) > 210. {
+            self.pounce = None;
+        }
+        if let Some((id, left)) = self.pounce {
+            let target = enemies
+                .active()
+                .iter()
+                .find(|e| e.identity() == id)
+                .map(|e| (e.position(), e.kind().radius()));
+            if let Some((p, radius)) = target {
+                self.move_towards(p, 540., dt, scenery, arena);
+                if self.position.distance(p) <= radius + 15.
+                    && !collision::blocked_segment(self.position, p, 0., scenery)
+                {
+                    self.pounce = None;
+                    self.cooldown = stats.cooldown;
+                    self.impact();
+                    return enemies.companion_strike(id, stats.damage);
+                }
+                if left > dt {
+                    self.pounce = Some((id, left - dt));
+                    return 0;
+                }
+            }
+            self.pounce = None;
+            self.cooldown = stats.cooldown;
+        }
+        if self.position.distance(player) > 48. {
+            let direction = (player - self.position).normalize_or_zero();
+            let offset = player - direction * 40.;
+            let target = if collision::blocked_segment(offset, player, 10., scenery) {
+                player
+            } else {
+                offset
+            };
+            self.move_towards(
+                target,
+                if kind == CompanionKind::Fox {
+                    365.
+                } else {
+                    345.
+                },
+                dt,
+                scenery,
+                arena,
+            );
+        } else {
+            self.moving = false;
+        }
+        if self.cooldown > 0. || self.position.distance(player) > 155. {
+            return 0;
+        }
+        let target = enemies
+            .active()
+            .iter()
+            .filter(|e| {
+                e.position().distance(self.position) <= stats.radius + e.kind().radius()
+                    && !collision::blocked_segment(self.position, e.position(), 0., scenery)
+            })
+            .min_by(|a, b| {
+                a.position()
+                    .distance_squared(self.position)
+                    .total_cmp(&b.position().distance_squared(self.position))
+            })
+            .map(|e| (e.identity(), e.position()));
+        if let Some((id, p)) = target {
+            let aim = (p - self.position).normalize_or_zero();
+            if aim.length_squared() > 0.1 {
+                self.heading = aim;
+            }
+            if kind == CompanionKind::Fox {
+                self.pounce = Some((id, 0.38));
+            } else {
+                self.cooldown = stats.cooldown;
+                self.impact();
+                return enemies.palouse_ability_area(
+                    self.position,
+                    stats.radius,
+                    stats.damage,
+                    stats.slow,
+                    stats.slow_time,
+                    0.,
+                    false,
+                    scenery,
+                );
+            }
+        }
+        0
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Game {
+    companion_choice: CompanionKind,
+    companion: Companion,
     manual_aim: Option<Vec2>,
 
     palouse_loadout: arsenal::PalouseLoadout,
@@ -36,6 +293,8 @@ pub struct Game {
     palouse_movement_upgrades: u8,
 
     screen: Screen,
+    death_real: f32,
+    death_world: f32,
     elapsed: f32,
     enemies: EnemyField,
     defeated: u32,
@@ -52,6 +311,20 @@ pub struct Game {
 }
 
 impl Game {
+    pub fn companion_kind(&self) -> CompanionKind {
+        self.companion_choice
+    }
+    pub fn companion(&self) -> &Companion {
+        &self.companion
+    }
+    pub fn companion_level(&self) -> u32 {
+        self.level_progress().0.min(15)
+    }
+    pub fn select_companion(&mut self, kind: CompanionKind) {
+        if self.screen == Screen::Menu && kind != CompanionKind::None {
+            self.companion_choice = kind;
+        }
+    }
     pub fn run_seconds(&self) -> f32 {
         self.enemies.run_seconds() as f32
     }
@@ -100,6 +373,25 @@ impl Game {
         if self.screen == Screen::Menu {
             self.enemies.set_stage(Some(stage));
         }
+    }
+    pub fn death_real(&self) -> f32 {
+        self.death_real
+    }
+    pub fn visual_time(&self) -> f32 {
+        self.elapsed + self.death_world
+    }
+    pub fn death_cinematic(&mut self, dt: f32, scenery: &[environment::Scenery]) {
+        if self.screen != Screen::GameOver {
+            return;
+        }
+        let dt = dt.clamp(0., 0.1);
+        self.death_real += dt;
+        let speed = if self.death_real < 2.4 { 0.18 } else { 0.38 };
+        let sim = (dt * speed).min(0.05);
+        self.death_world += sim;
+        self.shake_timer = (self.shake_timer - sim).max(0.);
+        self.enemies
+            .death_background(sim, self.player.position, scenery);
     }
     pub fn screen(&self) -> Screen {
         self.screen
@@ -292,6 +584,8 @@ impl Game {
         match self.screen {
             Screen::Menu | Screen::GameOver | Screen::Victory if input.enter => {
                 self.elapsed = 0.0;
+                self.death_real = 0.;
+                self.death_world = 0.;
                 let stage = self.enemies.stage();
                 let minutes = (self.enemies.run_seconds() / 60.) as u32;
                 self.enemies = EnemyField::default();
@@ -311,7 +605,9 @@ impl Game {
                 self.arsenal = arsenal::Arsenal::default();
                 self.palouse_loadout = arsenal::PalouseLoadout::default();
                 self.player = Player::default();
-                self.player.position = arena_size * 0.5;
+                self.player.position =
+                    stage.map_or(arena_size * 0.5, |s| s.spawn_point(arena_size));
+                self.companion.reset(self.player.position);
                 self.screen = Screen::Playing;
             }
             Screen::Menu if input.escape => return false,
@@ -385,6 +681,8 @@ impl Game {
                 }
                 let player_position = self.player.position;
                 if self.player.health() == 0 {
+                    self.death_real = 0.;
+                    self.death_world = 0.;
                     self.screen = Screen::GameOver;
                     return true;
                 }
@@ -418,6 +716,16 @@ impl Game {
                     player_position,
                     &mut self.enemies,
                     self.damage_upgrades,
+                    scenery,
+                );
+                let companion_level = self.companion_level();
+                self.defeated += self.companion.tick(
+                    self.companion_choice,
+                    companion_level,
+                    delta_time,
+                    player_position,
+                    arena_size,
+                    &mut self.enemies,
                     scenery,
                 );
                 if self.enemies.victory_ready() {
@@ -1075,5 +1383,87 @@ mod palouse_weapon_slots_v016_tests {
         game.choose_upgrade(Upgrade::MovementSpeed);
         assert_eq!(game.palouse_ability_count(), 3);
         assert_eq!(Game::default().palouse_ability_count(), 0);
+    }
+}
+
+#[cfg(test)]
+mod companion_tests {
+    use super::*;
+    const START: FrameInput = FrameInput {
+        upgrade: None,
+        enter: true,
+        escape: false,
+        movement: Vec2::ZERO,
+    };
+    #[test]
+    fn companion_scaling_has_bounded_damage_and_cooldowns() {
+        for kind in [CompanionKind::Fox, CompanionKind::Butch] {
+            let low = CompanionStats::for_level(kind, 1);
+            let high = CompanionStats::for_level(kind, 15);
+            let capped = CompanionStats::for_level(kind, u32::MAX);
+            assert!(high.damage > low.damage && high.cooldown < low.cooldown);
+            assert_eq!(high.damage, capped.damage);
+            assert_eq!(high.cooldown, capped.cooldown);
+        }
+    }
+    #[test]
+    fn companion_choice_is_exclusive_and_locked_during_run() {
+        let mut g = Game::default();
+        g.select_companion(CompanionKind::Fox);
+        g.select_companion(CompanionKind::Butch);
+        let arena = Vec2::splat(800.);
+        g.update(START, 0., arena);
+        assert_eq!(g.companion_kind(), CompanionKind::Butch);
+        assert_eq!(g.companion().position(), arena * 0.5);
+        g.select_companion(CompanionKind::Fox);
+        assert_eq!(g.companion_kind(), CompanionKind::Butch);
+        g.gain_experience(15);
+        assert_eq!(g.companion_level(), 3);
+        assert_eq!(g.palouse_loadout().count(), 0);
+        g.screen = Screen::GameOver;
+        g.update(START, 0., arena);
+        assert_eq!(g.companion_level(), 1);
+        assert_eq!(g.companion_kind(), CompanionKind::Butch);
+    }
+    #[test]
+    fn companion_does_not_advance_during_pause() {
+        let mut g = Game::default();
+        g.select_companion(CompanionKind::Fox);
+        let arena = Vec2::splat(800.);
+        g.update(START, 0., arena);
+        g.companion.cooldown = 1.;
+        g.screen = Screen::Paused;
+        let before = g.companion.position();
+        g.update(
+            FrameInput {
+                upgrade: None,
+                enter: false,
+                escape: false,
+                movement: Vec2::X,
+            },
+            2.,
+            arena,
+        );
+        assert_eq!(g.companion.position(), before);
+        assert_eq!(g.companion.cooldown, 1.);
+    }
+}
+
+#[cfg(test)]
+mod palouse_v021_death_tests {
+    use super::*;
+    #[test]
+    fn cinematic_advances_visual_time_without_changing_final_stats() {
+        let mut g = Game::default();
+        g.screen = Screen::GameOver;
+        g.elapsed = 42.;
+        g.defeated = 8;
+        g.experience = 19;
+        g.death_cinematic(0.1, &[]);
+        assert!(g.visual_time() > 42.);
+        assert!(g.visual_time() < 42.1);
+        assert_eq!(g.elapsed(), 42.);
+        assert_eq!(g.defeated(), 8);
+        assert_eq!(g.experience(), 19);
     }
 }
