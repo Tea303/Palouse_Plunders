@@ -414,6 +414,190 @@ fn draw_landmark(l: &crate::game::stage::Landmark) {
         stage_color(69, 66, 60),
     );
 }
+
+fn campus_paver(r: Rect, view: Rect, brick: bool) {
+    if !crate::game::stage::intersects(r, view) {
+        return;
+    }
+    stage_rect(
+        r,
+        if brick {
+            stage_color(163, 130, 111)
+        } else {
+            stage_color(196, 189, 175)
+        },
+    );
+    let dy = if brick { 12. } else { 23. };
+    let dx = if brick { 27. } else { 45. };
+    let mut y = r.y;
+    let mut row = 0;
+    while y < r.y + r.h {
+        let color = Color::new(0.31, 0.28, 0.25, 0.20);
+        stage_line(vec2(r.x, y), vec2(r.x + r.w, y), 0.8, color);
+        let mut x = r.x + if row % 2 == 0 { dx } else { dx * 0.5 };
+        while x < r.x + r.w {
+            stage_line(vec2(x, y), vec2(x, (y + dy).min(r.y + r.h)), 0.8, color);
+            x += dx;
+        }
+        y += dy;
+        row += 1;
+    }
+}
+fn draw_campus_plaza(view: Rect) {
+    use crate::game::stage::{CAMPUS_MALL, Stage, TERRELL_COURTYARD, intersects};
+    let visible = Rect::new(view.x - 100., view.y - 100., view.w + 200., view.h + 200.);
+    let mall = CAMPUS_MALL;
+    campus_paver(mall, visible, false);
+    for y in [mall.y + 4., mall.y + mall.h - 15.] {
+        campus_paver(Rect::new(mall.x, y, mall.w, 11.), visible, true);
+    }
+    let c = TERRELL_COURTYARD;
+    campus_paver(c, visible, false);
+    if intersects(c, visible) {
+        // Terrell is below grade: the rooftop is divided into four lawns around its glass cone.
+        for x in [c.x + 8., c.x + 101.] {
+            for y in [c.y + 12., c.y + 122.] {
+                let lawn = Rect::new(x, y, 79., 91.);
+                stage_rect(lawn, stage_color(126, 124, 107));
+                stage_rect(
+                    Rect::new(x + 3., y + 3., 73., 85.),
+                    stage_color(75, 111, 64),
+                );
+                for i in 0..5 {
+                    stage_line(
+                        vec2(x + 7., y + 10. + i as f32 * 16.),
+                        vec2(x + 72., y + 10. + i as f32 * 16.),
+                        0.8,
+                        Color::new(0.6, 0.7, 0.45, 0.15),
+                    );
+                }
+            }
+        }
+        let p = vec2(1438., 852.);
+        draw_circle(p.x, p.y, 45., stage_color(188, 177, 154));
+        draw_circle_lines(p.x, p.y, 45., 2., stage_color(143, 132, 117));
+        // Semicircular tiered steps at the mall edge.
+        for i in 0..4 {
+            let radius = 67. + i as f32 * 5.;
+            for j in 0..24 {
+                let a = 0.12 + j as f32 * (std::f32::consts::PI - 0.24) / 24.;
+                let b = a + (std::f32::consts::PI - 0.24) / 24.;
+                let q = vec2(1441., 883.);
+                stage_line(
+                    q + vec2(a.cos(), a.sin()) * radius,
+                    q + vec2(b.cos(), b.sin()) * radius,
+                    1.5,
+                    stage_color(136, 128, 113),
+                );
+            }
+        }
+        for x in [1365., 1515.] {
+            palouse_detail_bench(vec2(x, 950.));
+        }
+    }
+    // Trees, seating, lampposts and planted edges stay clear of the main combat corridor.
+    for (i, x) in [882., 1070., 1170., 1500., 1740., 1960., 2180., 2390.]
+        .iter()
+        .enumerate()
+    {
+        let x = *x;
+        let p = vec2(
+            x,
+            if i % 2 == 0 {
+                mall.y - 16.
+            } else {
+                mall.y + mall.h + 17.
+            },
+        );
+        if !crate::game::stage::contains(visible, p) {
+            continue;
+        }
+        if Stage::Campus.street_prop_clear(p, 20.) {
+            draw_circle(p.x, p.y, 20., stage_color(130, 123, 104));
+            draw_circle(p.x, p.y, 17., stage_color(91, 104, 61));
+            stage_tree(Rect::new(p.x - 19., p.y - 26., 38., 40.));
+        }
+        let q = p + vec2(42., 0.);
+        if Stage::Campus.street_prop_clear(q, 20.) {
+            palouse_detail_bench(q);
+        }
+        let q = p - vec2(40., 0.);
+        if Stage::Campus.street_prop_clear(q, 9.) {
+            palouse_lamp(q);
+        }
+    }
+    // Library-side outdoor seating and CUB forecourt; leave the main fire lane unobstructed.
+    for x in [1570., 1640., 1780., 1880.] {
+        let p = vec2(x, 974.);
+        if !crate::game::stage::contains(visible, p) {
+            continue;
+        }
+        draw_circle(p.x, p.y, 9., stage_color(103, 49, 54));
+        draw_circle(p.x, p.y, 7., stage_color(193, 169, 132));
+        for d in [-12., 12.] {
+            draw_circle(p.x + d, p.y, 3., stage_color(74, 66, 63));
+        }
+    }
+    // Small connected academic courtyards and edge landscaping, not random road objects.
+    for p in [
+        vec2(915., 1160.),
+        vec2(1020., 1280.),
+        vec2(1385., 1160.),
+        vec2(1800., 1250.),
+        vec2(2140., 1080.),
+        vec2(920., 530.),
+        vec2(1190., 350.),
+        vec2(2520., 1100.),
+        vec2(570., 1160.),
+        vec2(1010., 1540.),
+    ] {
+        if crate::game::stage::contains(visible, p) && Stage::Campus.street_prop_clear(p, 25.) {
+            stage_tree(Rect::new(p.x - 22., p.y - 30., 44., 48.));
+        }
+    }
+}
+fn draw_terrell_skylight(r: Rect) {
+    let p = vec2(r.x + r.w / 2., r.y + r.h / 2.);
+    let rad = r.w * 0.5;
+    draw_ellipse(
+        p.x + 3.,
+        p.y + 4.,
+        rad + 4.,
+        rad * 0.73,
+        0.,
+        Color::new(0.10, 0.13, 0.13, 0.26),
+    );
+    draw_circle(p.x, p.y, rad, stage_color(151, 143, 127));
+    draw_circle(p.x, p.y, rad - 3., stage_color(53, 87, 92));
+    let top = p - vec2(0., 7.);
+    for i in 0..16 {
+        let a = i as f32 * std::f32::consts::TAU / 16.;
+        let b = a + std::f32::consts::TAU / 16.;
+        let v = vec2(a.cos(), a.sin());
+        let w = vec2(b.cos(), b.sin());
+        let color = if i < 7 {
+            stage_color(47, 83, 94)
+        } else if i % 2 == 0 {
+            stage_color(91, 136, 144)
+        } else {
+            stage_color(72, 112, 124)
+        };
+        draw_triangle(top, p + v * (rad - 4.), p + w * (rad - 4.), color);
+        stage_line(top, p + v * (rad - 4.), 1.2, stage_color(189, 201, 196));
+    }
+    for k in [0.36, 0.65, 0.9] {
+        draw_circle_lines(
+            p.x,
+            p.y - 7. * (1. - k),
+            (rad - 4.) * k,
+            1.1,
+            stage_color(183, 198, 192),
+        );
+    }
+    draw_circle(top.x, top.y, rad * 0.18, stage_color(218, 220, 208));
+    stage_label("Terrell Library", p + vec2(0., rad + 14.), 12);
+}
+
 fn draw_stage_environment(world: &WorldMap, time: f32, view: Rect) {
     use crate::game::stage::{self, Stage};
     let s = world.stage();
@@ -422,7 +606,7 @@ fn draw_stage_environment(world: &WorldMap, time: f32, view: Rect) {
         Rect::new(0.0, 0.0, size.x, size.y),
         match s {
             Stage::Fields => stage_color(126, 145, 74),
-            Stage::Campus => stage_color(91, 130, 72),
+            Stage::Campus => stage_color(99, 128, 77),
             Stage::Downtown => stage_color(119, 134, 99),
         },
     );
@@ -556,7 +740,7 @@ fn draw_stage_environment(world: &WorldMap, time: f32, view: Rect) {
             ] {
                 stage_label(label, p, 15);
             }
-            let field = Rect::new(1408., 397., 464., 305.);
+            let field = stage::CAMPUS_FIELD;
             stage_rect(field, stage_color(66, 105, 69));
             for i in 0..10 {
                 let x = field.x + i as f32 * field.w / 10.;
@@ -582,7 +766,8 @@ fn draw_stage_environment(world: &WorldMap, time: f32, view: Rect) {
                 WHITE,
             );
             stage_label("Rogers Field", vec2(1640., 560.), 18);
-            stage_label("Glenn Terrell Mall", vec2(1640., 1014.), 17);
+            draw_campus_plaza(view);
+            stage_label("Glenn Terrell Friendship Mall", vec2(1640., 1014.), 17);
         } else {
             // River and bridges follow the downtown reference diagram rather than crossing the entire map horizontally.
             for r in crate::game::stage::RIVER_BLOCKS {
@@ -627,6 +812,10 @@ fn draw_stage_environment(world: &WorldMap, time: f32, view: Rect) {
         .collect();
     landmarks.sort_by(|a, b| (a.bounds.y + a.bounds.h).total_cmp(&(b.bounds.y + b.bounds.h)));
     for l in landmarks {
+        if s == Stage::Campus && l.name == "Terrell Library" {
+            draw_terrell_skylight(l.bounds);
+            continue;
+        }
         draw_landmark(l);
         palouse_architecture(l, s);
         if s == Stage::Campus && (l.name.contains("CUB") || l.name.contains("Terrell Library")) {
@@ -5321,7 +5510,14 @@ fn palouse_street_surfaces(stage: crate::game::stage::Stage) {
                 stage_color(124, 125, 125),
             );
         } else {
-            stage_rect(*r, stage_color(170, 165, 151));
+            stage_rect(
+                *r,
+                if stage == crate::game::stage::Stage::Campus {
+                    stage_color(189, 183, 169)
+                } else {
+                    stage_color(170, 165, 151)
+                },
+            );
         }
     }
     for (i, r) in stage.pavement().iter().enumerate() {
@@ -5344,6 +5540,35 @@ fn palouse_street_surfaces(stage: crate::game::stage::Stage) {
                 2.,
                 stage_color(231, 200, 114),
             );
+        }
+    }
+    if stage == crate::game::stage::Stage::Campus {
+        let route = crate::game::stage::CAMPUS_STADIUM_WAY;
+        for (width, color) in [
+            (82., stage_color(190, 184, 173)),
+            (59., stage_color(74, 78, 82)),
+        ] {
+            for s in route.windows(2) {
+                stage_line(s[0], s[1], width, color);
+            }
+            for p in route.iter().skip(1).take(route.len() - 2) {
+                draw_circle(p.x, p.y, width * 0.5, color);
+            }
+        }
+        for s in route.windows(2) {
+            let d = s[1] - s[0];
+            let len = d.length();
+            let u = d.normalize_or_zero();
+            let mut a = 12.;
+            while a + 22. < len {
+                stage_line(
+                    s[0] + u * a,
+                    s[0] + u * (a + 22.),
+                    2.,
+                    stage_color(231, 201, 116),
+                );
+                a += 55.;
+            }
         }
     }
     // Crosswalk stripes at true vehicle-lane intersections.
@@ -6497,48 +6722,87 @@ fn draw_extra_ally(kind: crate::game::CompanionKind, p: Vec2, heading: Vec2, str
     let crimson = stage_color(164, 37, 58);
     let gold = stage_color(230, 183, 83);
     let cream = stage_color(224, 212, 184);
+    let shadow = if kind == crate::game::CompanionKind::CrimsonHawk {
+        0.60
+    } else {
+        1.
+    };
     draw_ellipse(
         p.x,
         p.y + r * 0.35,
-        r * 0.7,
-        r * 0.23,
+        r * 0.7 * shadow,
+        r * 0.23 * shadow,
         0.,
         Color::new(0.06, 0.06, 0.08, 0.32),
     );
     if kind == crate::game::CompanionKind::CrimsonHawk {
-        let q = p - vec2(0., r * 0.6);
-        let flap = 0.65 + 0.35 * (stride + get_time() as f32 * 9.).sin();
-        for side in [-1., 1.] {
-            let wing = q + n * side * r * (0.9 + flap * 0.4) - d * r * 0.25;
-            draw_triangle(
-                q + d * r * 0.18,
-                wing,
-                q - d * r * 0.65 + n * side * r * 0.25,
-                ink,
-            );
-            draw_triangle(
-                q,
-                wing - d * r * 0.05,
-                q - d * r * 0.4 + n * side * r * 0.23,
-                crimson,
-            );
-            for k in 0..3 {
-                let f = (k + 1) as f32 * 0.2;
-                fx_line(q.lerp(wing, f), q.lerp(wing, f) - d * r * 0.3, 1.8, gold);
-            }
+        let r = r * 0.70;
+        let phase = (stride + get_time() as f32 * 7.5).sin();
+        let span = 0.86 + 0.25 * phase;
+        let q = p - vec2(0., r * (0.65 + phase * 0.08));
+        let pt = |forward: f32, side: f32| q + d * (forward * r) + n * (side * r);
+        let dark = stage_color(46, 35, 35);
+        let russet = stage_color(121, 58, 43);
+        let copper = stage_color(178, 91, 53);
+        let buff = stage_color(210, 180, 139);
+        // Short, fanned tail with alternating dark bands.
+        for i in -2..=2 {
+            let f = i as f32;
+            let a = pt(-0.40, f * 0.055);
+            let b = pt(-1.02 + f.abs() * 0.045, f * 0.13);
+            fx_line(a, b, r * 0.115, dark);
+            fx_line(a, b.lerp(a, 0.12), r * 0.075, russet);
+            fx_line(a.lerp(b, 0.67), a.lerp(b, 0.86), r * 0.085, dark);
         }
+        for side in [-1., 1.] {
+            let wing = |x: f32, y: f32| pt(x, side * y * span);
+            let shoulder = wing(0.27, 0.16);
+            let wrist = wing(0.34, 0.88);
+            let tip = wing(-0.02, 1.48);
+            let root = wing(-0.52, 0.16);
+            draw_triangle(shoulder, wrist, root, dark);
+            draw_triangle(wrist, tip, root, dark);
+            // Layered flight feathers, swept toward the tail, with rounded inner coverts.
+            for i in 0..8 {
+                let f = i as f32 / 7.;
+                let a = wing(0.24 - 0.22 * f, 0.22 + f * 1.02);
+                let b = wing(-0.56 + 0.24 * f, 0.34 + f * 1.15);
+                let w = r * (0.14 - 0.038 * f);
+                fx_line(a, b, w + 0.7, dark);
+                fx_line(
+                    a,
+                    b.lerp(a, 0.16),
+                    w * 0.68,
+                    if i % 2 == 0 { russet } else { copper },
+                );
+                fx_line(a.lerp(b, 0.55), a.lerp(b, 0.77), w * 0.78, dark);
+            }
+            draw_triangle(shoulder, wrist, wing(-0.19, 0.60), russet);
+            draw_triangle(shoulder, wing(-0.19, 0.60), root, copper);
+            fx_line(wing(0.20, 0.25), wing(0.17, 0.75), r * 0.07, buff);
+        }
+        let angle = d.y.atan2(d.x).to_degrees();
+        draw_ellipse(q.x, q.y, r * 0.60, r * 0.27, angle, dark);
+        draw_ellipse(q.x, q.y, r * 0.54, r * 0.22, angle, russet);
         draw_ellipse(
-            q.x,
-            q.y,
-            r * 0.55,
-            r * 0.3,
-            d.y.atan2(d.x).to_degrees(),
-            crimson,
+            q.x + d.x * r * 0.08,
+            q.y + d.y * r * 0.08,
+            r * 0.38,
+            r * 0.17,
+            angle,
+            copper,
         );
-        let h = q + d * r * 0.45;
-        draw_circle(h.x, h.y, r * 0.24, cream);
-        draw_triangle(h + d * r * 0.47, h + n * r * 0.16, h - n * r * 0.16, gold);
-        draw_circle(h.x + d.x * r * 0.12, h.y + d.y * r * 0.12, r * 0.06, ink);
+        let h = pt(0.50, 0.);
+        draw_circle(h.x, h.y, r * 0.20, dark);
+        draw_circle(h.x, h.y, r * 0.16, buff);
+        draw_triangle(pt(0.62, -0.10), pt(0.86, 0.), pt(0.62, 0.10), gold);
+        draw_triangle(pt(0.78, 0.), pt(0.88, 0.02), pt(0.77, 0.055), dark);
+        for side in [-1., 1.] {
+            let eye = pt(0.54, side * 0.11);
+            draw_circle(eye.x, eye.y, r * 0.047, dark);
+            let hi = eye + d * r * 0.014;
+            draw_circle(hi.x, hi.y, r * 0.014, WHITE);
+        }
     } else {
         let angle = d.y.atan2(d.x).to_degrees();
         for along in [-0.40, 0.4] {

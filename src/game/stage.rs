@@ -33,7 +33,7 @@ impl Stage {
     pub fn is_vehicle_lane(self, index: usize) -> bool {
         match self {
             Self::Fields => false,
-            Self::Campus => !matches!(index, 2..=5),
+            Self::Campus => index < 5,
             Self::Downtown => index != 9,
         }
     }
@@ -48,6 +48,7 @@ impl Stage {
                 .iter()
                 .enumerate()
                 .all(|(i, r)| !self.is_vehicle_lane(i) || !intersects(*r, footprint))
+            && (self != Self::Campus || campus_stadium_distance(p) > 31. + margin * 1.42)
             && self
                 .landmarks()
                 .iter()
@@ -95,7 +96,7 @@ impl Stage {
             return arena * 0.5;
         }
         let p = match self {
-            Self::Campus => vec2(1400., 1014.3),
+            Self::Campus => vec2(1415., 1012.),
             Self::Downtown => vec2(1440., 1195.),
             Self::Fields => vec2(1600., 1200.),
         };
@@ -312,7 +313,7 @@ const CAMPUS: &[Landmark] = &[
     mark("Thompson Hall", Style::Thompson, 514.3, 711.4, 85.7, 160.0),
     mark("Goertzen Hall", Style::Academic, 460.0, 928.6, 120.0, 105.7),
     mark("Morrill Hall", Style::Academic, 500.0, 1108.6, 65.7, 105.7),
-    mark("Murrow Hall", Style::Academic, 651.4, 880.0, 194.3, 211.4),
+    mark("Murrow Hall", Style::Academic, 654., 873., 185., 189.),
     mark("Avery Hall", Style::Academic, 808.6, 545.7, 185.7, 54.3),
     mark("Bryan Hall", Style::ClockTower, 917.1, 645.7, 105.7, 197.1),
     mark(
@@ -324,30 +325,9 @@ const CAMPUS: &[Landmark] = &[
         157.1,
     ),
     mark("Van Doren Hall", Style::Academic, 1120.0, 540.0, 94.3, 74.3),
-    mark(
-        "Holland Library",
-        Style::Library,
-        1208.6,
-        657.1,
-        134.3,
-        280.0,
-    ),
-    mark(
-        "Terrell Library",
-        Style::Library,
-        1368.6,
-        782.9,
-        142.9,
-        168.6,
-    ),
-    mark(
-        "CUB / The Bookie",
-        Style::Glass,
-        1537.1,
-        757.1,
-        388.6,
-        211.4,
-    ),
+    mark("Holland Library", Style::Library, 1200., 655., 147., 282.),
+    mark("Terrell Library", Style::Library, 1410.0, 824.0, 56.0, 56.0),
+    mark("CUB / The Bookie", Style::Glass, 1535., 740., 390., 218.),
     mark("Bohler Gym", Style::Academic, 1657.1, 117.1, 200.0, 168.6),
     mark(
         "Hollingbery Fieldhouse",
@@ -374,22 +354,22 @@ const CAMPUS: &[Landmark] = &[
         557.1,
         454.3,
     ),
-    mark("College Hall", Style::Academic, 1114.3, 1060.0, 208.6, 82.9),
+    mark("College Hall", Style::Academic, 1095., 1084., 215., 100.),
     mark(
         "Wilson-Short Hall",
         Style::Academic,
-        1602.9,
-        1080.0,
-        168.6,
-        131.4,
+        1595.,
+        1090.,
+        174.,
+        120.,
     ),
     mark(
         "Jordan Schnitzer Museum",
         Style::Glass,
-        1845.7,
-        1088.6,
-        191.4,
-        82.9,
+        1845.,
+        1090.,
+        177.,
+        88.,
     ),
     mark("Smith CUE", Style::Glass, 1840.0, 1228.6, 151.4, 222.9),
     mark(
@@ -481,23 +461,78 @@ const CAMPUS: &[Landmark] = &[
         154.3,
     ),
 ];
+// North-up game-space reference: WSU campus map and CUB Terrell Mall aerial.
+// The central mall and rooftop courtyard are pedestrian surfaces, not car lanes.
+pub const CAMPUS_MALL: Rect = rect(840., 966., 1620., 94.);
+pub const TERRELL_COURTYARD: Rect = rect(1347., 740., 188., 226.);
+pub const CAMPUS_FIELD: Rect = rect(1408., 397., 464., 305.);
+pub const CAMPUS_STADIUM_WAY: &[Vec2] = &[
+    vec2(2617., 1290.),
+    vec2(2490., 1304.),
+    vec2(2410., 1385.),
+    vec2(2245., 1500.),
+    vec2(2070., 1610.),
+    vec2(1880., 1745.),
+    vec2(1788., 1855.),
+    vec2(1600., 1935.),
+    vec2(1395., 2055.),
+    vec2(1300., 2129.),
+];
+pub fn campus_stadium_distance(p: Vec2) -> f32 {
+    CAMPUS_STADIUM_WAY
+        .windows(2)
+        .map(|s| {
+            let d = s[1] - s[0];
+            let u = ((p - s[0]).dot(d) / d.length_squared()).clamp(0., 1.);
+            p.distance(s[0] + d * u)
+        })
+        .fold(f32::INFINITY, f32::min)
+}
 const CAMPUS_PAVEMENT: &[Rect] = &[
+    // Actual vehicle streets (first five only).
     rect(37.1, 454.3, 65.7, 1157.1),
-    rect(114.3, 1596.0, 1760.0, 44.0),
-    rect(1042.9, 971.4, 1417.1, 85.7),
-    rect(1054.3, 634.3, 85.7, 331.4),
-    rect(942.9, 857.1, 111.4, 108.6),
-    rect(1485.7, 971.4, 51.4, 102.9),
-    rect(2580.0, 814.3, 74.3, 500.0),
-    rect(2628.6, 897.1, 571.4, 71.4),
-    rect(2457.1, 1265.7, 174.3, 77.1),
-    rect(2300.0, 1337.0, 157.1, 100.1),
-    rect(2122.9, 1437.1, 177.1, 125.7),
-    rect(1922.9, 1562.9, 200.0, 137.1),
-    rect(1735.0, 1700.0, 187.9, 145.7),
-    rect(1471.4, 1845.7, 228.6, 137.1),
-    rect(1271.4, 1982.9, 200.0, 151.4),
-    rect(0.0, 2098.0, 1311.4, 62.0),
+    rect(114.3, 1596., 1760., 44.),
+    rect(2588., 814.3, 66.3, 500.),
+    rect(2654.3, 897.1, 545.7, 71.4),
+    rect(0., 2098., 1311.4, 62.),
+    // Glenn Terrell Friendship Mall and library courtyard.
+    CAMPUS_MALL,
+    TERRELL_COURTYARD,
+    // Library Road and connections to Bryan, Murrow, Rogers Field and the CUB.
+    rect(1040., 621., 100., 345.),
+    rect(840., 850., 200., 116.),
+    rect(940., 602., 262., 44.),
+    rect(1140., 620., 60., 40.),
+    rect(1347., 704., 188., 36.),
+    rect(1510., 704., 416., 36.),
+    rect(1925., 780., 540., 88.),
+    rect(1925., 868., 120., 98.),
+    rect(2460., 950., 128., 100.),
+    // Routes to Todd, Wilson-Short, CUE and south campus; no grass-covered dead ends.
+    rect(1320., 1060., 106., 202.),
+    rect(1460., 1060., 120., 265.),
+    rect(1774., 1060., 66., 400.),
+    rect(2022., 1060., 69., 390.),
+    rect(839., 1090., 250., 48.),
+    rect(839., 1140., 66., 456.),
+    rect(1080., 1184., 240., 55.),
+    rect(1110., 1360., 375., 65.),
+    rect(860., 1448., 250., 55.),
+    rect(1718., 1350., 56., 246.),
+    rect(520., 1550., 320., 46.),
+    rect(955., 1640., 68., 270.),
+    rect(932., 1850., 380., 52.),
+    rect(1250., 1640., 62., 190.),
+    rect(280., 690., 230., 54.),
+    rect(605., 680., 265., 54.),
+    rect(630., 320., 60., 550.),
+    rect(690., 502., 120., 40.),
+    rect(1158., 330., 48., 290.),
+    rect(1335., 330., 72., 290.),
+    rect(1600., 330., 286., 62.),
+    rect(1868., 395., 26., 305.),
+    rect(2014., 783., 570., 30.),
+    rect(2700., 1213., 365., 45.),
 ];
 const DOWNTOWN: &[Landmark] = &[
     mark(
@@ -677,6 +712,8 @@ pub fn grass(stage: Stage, p: Vec2) -> bool {
         (p.y - field_road(p.x)).abs() > 70.0
     } else {
         !stage.pavement().iter().any(|r| contains(*r, p))
+            && !(stage == Stage::Campus
+                && (contains(CAMPUS_FIELD, p) || campus_stadium_distance(p) <= 42.))
             && !(stage == Stage::Downtown && RIVER_BLOCKS.iter().any(|r| contains(*r, p)))
     }
 }
@@ -853,4 +890,33 @@ fn palouse_v024_vehicle_lanes_clear_of_buildings() {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn campus_mall_is_a_walkable_pedestrian_plaza_with_small_skylight() {
+    let s = Stage::Campus;
+    assert!(!s.is_vehicle_lane(5));
+    assert!(!s.is_vehicle_lane(6));
+    let skylight = s
+        .landmarks()
+        .iter()
+        .find(|l| l.name == "Terrell Library")
+        .unwrap()
+        .bounds;
+    assert!(skylight.w <= 60. && skylight.h <= 60.);
+    assert!(contains(
+        TERRELL_COURTYARD,
+        vec2(skylight.x + skylight.w / 2., skylight.y + skylight.h / 2.)
+    ));
+    for x in (870..2430).step_by(20) {
+        let p = vec2(x as f32, 1012.);
+        assert!(!grass(s, p));
+        assert!(
+            !s.obstacles().iter().any(|o| contains(o.bounds, p)),
+            "mall blocked at {x}"
+        );
+    }
+    assert!(!grass(s, vec2(1640., 550.)));
+    assert!(!grass(s, CAMPUS_STADIUM_WAY[3]));
 }

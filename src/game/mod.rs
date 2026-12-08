@@ -421,6 +421,14 @@ impl Game {
             }
         }
     }
+    fn offer_health_pack(&mut self, position: Vec2) {
+        if self.health_packs.is_empty() {
+            self.health_packs.push(HealthPack {
+                position,
+                remaining: PACK_LIFETIME,
+            });
+        }
+    }
     pub fn health_packs(&self) -> &[HealthPack] {
         &self.health_packs
     }
@@ -452,10 +460,7 @@ impl Game {
             }
         }
         for position in self.enemies.take_healing_drops() {
-            self.health_packs.push(HealthPack {
-                position,
-                remaining: PACK_LIFETIME,
-            });
+            self.offer_health_pack(position);
         }
         self.enemies.mark_healing_enemies(dt);
     }
@@ -1761,4 +1766,17 @@ fn palouse_v024_shop_melee_swap_costs_one_choice() {
     assert_eq!(g.palouse_loadout.level(10), 0);
     g.choose_upgrade(Upgrade::PalouseAbility(2));
     assert_eq!(g.pending_upgrades, 1);
+}
+
+#[cfg(test)]
+#[test]
+fn only_one_medkit_can_be_on_the_map() {
+    let mut g = Game::default();
+    g.offer_health_pack(Vec2::ZERO);
+    g.offer_health_pack(Vec2::X * 100.);
+    assert_eq!(g.health_packs().len(), 1);
+    assert_eq!(g.health_packs()[0].position, Vec2::ZERO);
+    g.health_packs.clear();
+    g.offer_health_pack(Vec2::X * 100.);
+    assert_eq!(g.health_packs()[0].position, Vec2::X * 100.);
 }
