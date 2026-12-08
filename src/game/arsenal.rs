@@ -589,8 +589,21 @@ impl PalouseLoadout {
     pub fn ready_in(&self, id: usize) -> f32 {
         self.cooldown.get(id).copied().unwrap_or(0.)
     }
+    pub fn ranged_count(&self) -> usize {
+        self.levels[..8].iter().filter(|&&n| n > 0).count()
+    }
+    pub fn melee_count(&self) -> usize {
+        self.levels[8..].iter().filter(|&&n| n > 0).count()
+    }
     pub fn can_buy(&self, id: usize) -> bool {
-        id < 12 && self.level(id) < 3 && (self.level(id) > 0 || self.count() < 3)
+        id < 12
+            && self.level(id) < 3
+            && (self.level(id) > 0
+                || if id < 8 {
+                    self.ranged_count() < 2
+                } else {
+                    self.melee_count() < 1
+                })
     }
     pub(super) fn buy(&mut self, id: usize) -> bool {
         if !self.can_buy(id) {
@@ -813,6 +826,15 @@ mod palouse_loadout_v017_tests {
         assert!(a.buy(10));
         assert!(!a.buy(10));
         assert_eq!(a.count(), 3);
+        assert_eq!(a.ranged_count(), 2);
+        assert_eq!(a.melee_count(), 1);
+        let mut b = PalouseLoadout::default();
+        assert!(b.buy(8));
+        assert!(!b.buy(9));
+        assert!(b.buy(0));
+        assert!(b.buy(1));
+        assert!(!b.buy(2));
+        assert!(b.buy(1));
         assert!(PALOUSE_ABILITIES[..8].iter().all(|w| w.range >= 380.));
         assert!(PALOUSE_ABILITIES[8..].iter().all(|w| w.range <= 220.));
         assert!(PALOUSE_ABILITIES[7].cooldown > PALOUSE_ABILITIES[6].cooldown);

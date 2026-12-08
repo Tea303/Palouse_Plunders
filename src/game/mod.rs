@@ -358,7 +358,26 @@ impl Game {
                         scenery,
                     );
                 }
-                self.player.update_contact(touching_enemy, 0.0);
+                let scooter_only = touching_enemy
+                    && !self.enemies.active().iter().any(|enemy| {
+                        enemy.kind() != enemy::EnemyKind::ScooterRider
+                            && enemy.position().distance(self.player.position)
+                                <= enemy.kind().radius() + PLAYER_RADIUS
+                    });
+                if scooter_only {
+                    self.player.receive_special_hit(
+                        enemy_attacks::EnemyHit {
+                            damage: 6,
+                            slow: 0.,
+                            knockback: Vec2::ZERO,
+                        },
+                        arena_size,
+                        scenery,
+                    );
+                } else {
+                    self.player.update_contact(touching_enemy, 0.);
+                }
+
                 let lost = hp_before.saturating_sub(self.player.health());
                 if lost > 0 {
                     self.shake_timer = 0.24;

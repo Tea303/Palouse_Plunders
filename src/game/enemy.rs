@@ -1092,7 +1092,7 @@ impl EnemyField {
                 .brain
                 .palouse_role(macroquad::rand::gen_range(0, 100) < 35);
             if kind == EnemyKind::ScooterRider {
-                enemy.speed = 240.0;
+                enemy.speed = 185.0;
             }
         }
         enemy.identity = n + 1;

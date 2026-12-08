@@ -6,6 +6,7 @@ use macroquad::prelude::*;
 
 #[macroquad::main("Palouse Plunders")]
 async fn main() {
+    ui::load_palouse_fonts().await;
     let mut game = Game::default();
     let mut world = WorldMap::new(game::stage::Stage::Fields);
     let mut scenery = world.obstacles();
@@ -72,11 +73,14 @@ async fn main() {
                 Some(Upgrade::PalouseAbility(10))
             } else if is_key_pressed(KeyCode::C) {
                 Some(Upgrade::PalouseAbility(11))
+            } else if game.screen() == game::Screen::UpgradeSelection {
+                ui::palouse_upgrade_click(&game)
             } else {
                 None
             },
             enter: is_key_pressed(KeyCode::Enter)
-                || (game.screen() == game::Screen::Menu && ui::menu_start_clicked()),
+                || (game.screen() == game::Screen::Menu && ui::menu_start_clicked())
+                || (game.screen() == game::Screen::UpgradeSelection && ui::palouse_skip_click()),
             escape: is_key_pressed(KeyCode::Escape),
             movement: vec2(
                 axis(KeyCode::D, KeyCode::Right) - axis(KeyCode::A, KeyCode::Left),
@@ -98,10 +102,18 @@ async fn main() {
                 None
             };
         game.set_manual_aim(aim);
+        let was = game.screen();
         if !game.update_with_scenery(input, get_frame_time(), world.size(), &scenery) {
             break;
         }
 
+        if matches!(
+            was,
+            game::Screen::Menu | game::Screen::GameOver | game::Screen::Victory
+        ) && game.screen() == game::Screen::Playing
+        {
+            ui::palouse_new_lighting();
+        }
         ui::draw(&game, &world);
         let cap = std::time::Duration::from_secs_f64(1.0 / 240.0);
         if let Some(left) = cap.checked_sub(frame_start.elapsed()) {

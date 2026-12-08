@@ -144,8 +144,7 @@ fn draw_landmark(l: &crate::game::stage::Landmark) {
                 draw_circle_lines(px, py, 12.0, 3.0, DARKGRAY);
             }
         }
-        stage_label("GESA FIELD", c + vec2(0.0, 10.0), 27);
-        stage_label(l.name, vec2(c.x, y + h - 14.0), 20);
+
         return;
     }
     if l.style == Silo {
@@ -162,7 +161,7 @@ fn draw_landmark(l: &crate::game::stage::Landmark) {
         }
         draw_ellipse(c.x, y + h * 0.19, w * 0.49, h * 0.20, 0.0, LIGHTGRAY);
         draw_ellipse(c.x, y + h * 0.91, w * 0.42, h * 0.08, 0.0, GRAY);
-        stage_label(l.name, vec2(c.x, y + h + 10.0), 15);
+
         return;
     }
     let (wall, roof, trim) = match l.style {
@@ -360,7 +359,6 @@ fn draw_landmark(l: &crate::game::stage::Landmark) {
             Rect::new(x + 10.0, y + h * 0.05, w * 0.22, h * 0.50),
             stage_color(149, 31, 49),
         );
-        stage_label("WSU", vec2(c.x, y + h * 0.46), 34);
     }
     if l.style == Visitor {
         // Broad overhanging roof, timber fascia and tall glazing at the Brelsford center.
@@ -383,8 +381,6 @@ fn draw_landmark(l: &crate::game::stage::Landmark) {
             Rect::new(x + w * 0.12, y + h * 0.52, w * 0.76, 11.0),
             stage_color(151, 28, 48),
         );
-        stage_label("COMPTON UNION", vec2(c.x, y + h * 0.44), 22);
-        stage_label("THE BOOKIE", vec2(c.x, y + h * 0.57), 16);
     }
     if l.name == "Rico's / Main Street" {
         stage_rect(
@@ -410,19 +406,12 @@ fn draw_landmark(l: &crate::game::stage::Landmark) {
             stage_color(77, 69, 63),
         );
     }
-    if l.style == Shiki {
-        stage_label("SHIKI", vec2(c.x, y + h * 0.49), 30);
-    }
+    if l.style == Shiki {}
     stage_line(
         vec2(x, y + h),
         vec2(x + w, y + h),
         3.0,
         stage_color(69, 66, 60),
-    );
-    stage_label(
-        l.name,
-        vec2(c.x, y + h + 12.0),
-        if w > 250.0 { 18 } else { 15 },
     );
 }
 fn draw_stage_environment(world: &WorldMap, time: f32, view: Rect) {
@@ -562,43 +551,68 @@ fn draw_stage_environment(world: &WorldMap, time: f32, view: Rect) {
             draw_rectangle_lines(r.x, r.y, r.w, r.h, 2.0, stage_color(151, 150, 141));
         }
         if s == Stage::Campus {
-            stage_rect(
-                Rect::new(2880.0, 0.0, 210.0, 2400.0),
-                stage_color(78, 82, 86),
-            );
-            for i in 0..30 {
+            // Campus core, north up: Spokane Street on the west, Stadium Way on east,
+            // the football practice field north of the CUB, and Terrell Mall south of it.
+            for (r, label) in [
+                (Rect::new(2920., 0., 130., 2400.), "Stadium Way"),
+                (Rect::new(370., 80., 95., 2320.), "Spokane Street"),
+                (Rect::new(90., 1810., 2100., 100.), "College Avenue"),
+                (Rect::new(2350., 1030., 850., 130.), "Wilson Road"),
+            ] {
+                stage_rect(r, stage_color(73, 78, 83));
+                let horizontal = r.w > r.h;
+                let length = if horizontal { r.w } else { r.h };
+                for i in 0..(length / 75.) as usize {
+                    let a = if horizontal {
+                        vec2(r.x + i as f32 * 75., r.y + r.h / 2.)
+                    } else {
+                        vec2(r.x + r.w / 2., r.y + i as f32 * 75.)
+                    };
+                    stage_line(
+                        a,
+                        a + if horizontal {
+                            vec2(33., 0.)
+                        } else {
+                            vec2(0., 33.)
+                        },
+                        2.,
+                        YELLOW,
+                    );
+                }
+                stage_label(label, vec2(r.x + r.w * 0.5, r.y + r.h * 0.5), 16);
+            }
+            let field = Rect::new(1570., 445., 615., 295.);
+            stage_rect(field, stage_color(67, 108, 66));
+            for i in 0..10 {
+                let xx = field.x + i as f32 * field.w / 10.;
+                if i % 2 == 0 {
+                    stage_rect(
+                        Rect::new(xx, field.y, field.w / 10., field.h),
+                        stage_color(76, 119, 75),
+                    );
+                }
                 stage_line(
-                    vec2(2985.0, i as f32 * 80.0 + 10.0),
-                    vec2(2985.0, i as f32 * 80.0 + 45.0),
-                    3.0,
-                    YELLOW,
+                    vec2(xx, field.y + 12.),
+                    vec2(xx, field.y + field.h - 12.),
+                    2.,
+                    Color::new(0.92, 0.94, 0.93, 0.64),
                 );
             }
-            stage_rect(
-                Rect::new(200.0, 280.0, 1160.0, 330.0),
-                stage_color(72, 119, 67),
-            );
             draw_rectangle_lines(
-                215.0,
-                295.0,
-                1130.0,
-                300.0,
-                3.0,
-                Color::new(1.0, 1.0, 1.0, 0.32),
+                field.x + 9.,
+                field.y + 9.,
+                field.w - 18.,
+                field.h - 18.,
+                3.,
+                WHITE,
             );
-            stage_label("Rogers Field", vec2(780.0, 450.0), 25);
-            stage_label("Stadium Way", vec2(2985.0, 1200.0), 22);
-            stage_label("Glenn Terrell Mall", vec2(1400.0, 1240.0), 25);
-            for i in 0..12 {
-                let px = 1920.0 + i as f32 * 75.0;
-                stage_line(vec2(px, 2100.0), vec2(px, 2160.0), 2.0, WHITE);
-            }
-            stage_label("Campus parking", vec2(2440.0, 2155.0), 18);
+            stage_label("Rogers Field", vec2(1880., 605.), 20);
+            stage_label("Glenn Terrell Mall", vec2(1600., 1165.), 22);
         } else {
             for r in [
                 Rect::new(0.0, 1095.0, 3200.0, 200.0),
                 Rect::new(0.0, 1750.0, 3200.0, 130.0),
-                Rect::new(1440.0, 0.0, 240.0, 2400.0),
+                Rect::new(520.0, 0.0, 190.0, 2400.0),
                 Rect::new(2530.0, 0.0, 140.0, 2400.0),
             ] {
                 stage_rect(r, stage_color(77, 82, 87));
@@ -617,7 +631,7 @@ fn draw_stage_environment(world: &WorldMap, time: f32, view: Rect) {
                     Color::new(0.68, 0.85, 0.88, 0.28),
                 );
             }
-            for (x, w) in [(1410.0, 300.0), (2510.0, 180.0)] {
+            for (x, w) in [(520.0, 190.0), (2510.0, 180.0)] {
                 stage_rect(Rect::new(x, 392.0, w, 155.0), stage_color(112, 114, 115));
                 for side in [x + 8.0, x + w - 8.0] {
                     stage_line(
@@ -635,12 +649,14 @@ fn draw_stage_environment(world: &WorldMap, time: f32, view: Rect) {
                 let x = i as f32 * 80.0 + 10.0;
                 stage_line(vec2(x, 1195.0), vec2(x + 38.0, 1195.0), 3.0, WHITE);
             }
-            for x in [1435.0, 1680.0, 2515.0, 2670.0] {
+            for x in [525.0, 700.0, 2515.0, 2670.0] {
                 for i in 0..7 {
                     stage_rect(Rect::new(x, 1100.0 + i as f32 * 26.0, 13.0, 15.0), WHITE);
                 }
             }
             stage_label("E Main Street", vec2(1600.0, 1170.0), 24);
+            stage_label("Grand Avenue", vec2(615., 1450.), 18);
+            stage_label("Spring Street", vec2(2600., 1470.), 18);
             stage_label("Paradise Street", vec2(1550.0, 1820.0), 22);
             stage_label("Spring Street bridge", vec2(2600.0, 480.0), 18);
             stage_label("South Fork Palouse River", vec2(970.0, 485.0), 20);
@@ -652,8 +668,16 @@ fn draw_stage_environment(world: &WorldMap, time: f32, view: Rect) {
         view.w + 200.0,
         view.h + 200.0,
     );
-    draw_local_map_detail(s, visible);
-    palouse_campus_detail(s, visible);
+    if s != Stage::Campus {
+        draw_local_map_detail(s, visible);
+    } else {
+        palouse_campus_street_detail(visible);
+    }
+    if s != Stage::Campus {
+        palouse_campus_detail(s, visible);
+    } else {
+        palouse_cub_plaza(visible);
+    }
     palouse_winter_ground(s, visible);
     let mut landmarks: Vec<_> = s
         .landmarks()
@@ -663,12 +687,27 @@ fn draw_stage_environment(world: &WorldMap, time: f32, view: Rect) {
     landmarks.sort_by(|a, b| (a.bounds.y + a.bounds.h).total_cmp(&(b.bounds.y + b.bounds.h)));
     for l in landmarks {
         draw_landmark(l);
-        if s == crate::game::stage::Stage::Campus {
+        palouse_architecture(l, s);
+        if s == Stage::Campus && (l.name.contains("CUB") || l.name.contains("Terrell Library")) {
             palouse_campus_facade(l);
         }
-        palouse_architecture(l, s);
+        if l.name.contains("Thompson Hall") {
+            palouse_new_landmark_detail(l);
+        }
+        palouse_building_finish(l, s);
         palouse_snow_roof(l);
-        palouse_new_landmark_detail(l);
+        if !l.name.is_empty() {
+            let r = l.bounds;
+            let label = if l.name.contains("Jordan Schnitzer") {
+                "Crimson Cube"
+            } else {
+                l.name
+            };
+            let font = if r.w > 250. { 17u16 } else { 13u16 };
+            let width = measure_text(label, None, font, 1.).width;
+            let fit = (font as f32 * ((r.w - 8.) / width.max(1.)).min(1.)).max(8.) as u16;
+            stage_label(label, vec2(r.x + r.w * 0.5, r.y + r.h - 4.), fit);
+        }
     }
 }
 
@@ -719,6 +758,7 @@ pub fn draw(game: &Game, world: &WorldMap) {
             }
             draw_weapon_ground(game);
             palouse_ability_fx(game);
+            palouse_ability_detail(game);
             for gem in game.experience_gems() {
                 draw_glowing_gem(gem, game.elapsed());
             }
@@ -735,7 +775,9 @@ pub fn draw(game: &Game, world: &WorldMap) {
                     enemy.visual(),
                     enemy.health().fraction(),
                 ) {
-                    if !palouse_frontback_enemy(enemy.as_ref()) {
+                    if !palouse_quadruped(enemy.as_ref())
+                        && !palouse_frontback_enemy(enemy.as_ref())
+                    {
                         draw_campus_enemy(
                             enemy.kind(),
                             enemy.position(),
@@ -861,6 +903,7 @@ pub fn draw(game: &Game, world: &WorldMap) {
                 );
             }
             set_default_camera();
+            palouse_lighting_overlay();
             palouse_snowfall(game.elapsed());
             let fps = format!("{} FPS", get_fps());
             let width = measure_text(&fps, None, 18, 1.).width;
@@ -891,7 +934,7 @@ pub fn draw(game: &Game, world: &WorldMap) {
                 seconds % 60,
                 game.run_seconds() as u32 / 60
             );
-            draw_text(&timer, 20.0, 32.0, 24.0, WHITE);
+            palouse_text(&timer, 20., 32., 24., WHITE, true);
             let count = format!(
                 "Enemies: {}   Defeated: {}",
                 game.enemies().len(),
@@ -927,7 +970,8 @@ pub fn draw(game: &Game, world: &WorldMap) {
             );
             draw_text(&gems, 20.0, 164.0, 20.0, WHITE);
             let weapons = format!("Weapons: {}", game.palouse_loadout().summary());
-            draw_text(world.stage().name(), 20.0, 236.0, 18.0, GOLD);
+            let scene = format!("{} | {}", world.stage().name(), palouse_lighting_name());
+            palouse_text(&scene, 20., 236., 18., GOLD, true);
             draw_text(&weapons, 20.0, 188.0, 18.0, WHITE);
             let wave = if game.elapsed() >= game.run_seconds() {
                 format!(
@@ -2207,13 +2251,33 @@ pub fn menu_start_clicked() -> bool {
     is_mouse_button_pressed(MouseButton::Left) && menu_hover(menu_start_rect())
 }
 fn menu_label(text: &str, x: f32, y: f32, size: f32, color: Color) {
-    let p = menu_rect(x, y, 0.0, 0.0);
-    let scale = (screen_width() / 1000.0)
-        .min(screen_height() / 650.0)
+    let p = menu_rect(x, y, 0., 0.);
+    let scale = (screen_width() / 1000.)
+        .min(screen_height() / 650.)
         .max(0.01);
-    let size = (size * scale).max(1.0);
-    let m = measure_text(text, None, size.round().clamp(1.0, 65535.0) as u16, 1.0);
-    draw_text(text, p.x - m.width * 0.5, p.y, size, color);
+    let size = (size * scale).max(1.);
+    let title = size > 24. * scale;
+    PALOUSE_FONTS.with(|fonts| {
+        let fonts = fonts.borrow();
+        let font = if title {
+            fonts.0.as_ref()
+        } else {
+            fonts.1.as_ref()
+        };
+        let sz = size.round().clamp(1., 65535.) as u16;
+        let m = measure_text(text, font, sz, 1.);
+        draw_text_ex(
+            text,
+            p.x - m.width * 0.5,
+            p.y,
+            TextParams {
+                font,
+                font_size: sz,
+                color,
+                ..Default::default()
+            },
+        );
+    });
 }
 fn menu_fill(r: Rect, c: Color) {
     draw_rectangle(r.x, r.y, r.w, r.h, c);
@@ -2350,6 +2414,20 @@ fn draw_palouse_menu(game: &Game, world: &WorldMap) {
         c(245, 203, 117),
     );
     let pulse = (t * 2.0).sin() * 0.5 + 0.5;
+    let banner = menu_rect(165., 67., 670., 68.);
+    draw_rectangle(
+        banner.x,
+        banner.y,
+        banner.w,
+        banner.h,
+        Color::new(0.03, 0.07, 0.10, 0.60),
+    );
+    for side in [-1., 1.] {
+        let q = menu_rect(500. + side * 350., 105., 0., 0.);
+        draw_poly(q.x, q.y, 4, 18. * scale, 45., c(157, 44, 62));
+        draw_poly_lines(q.x, q.y, 4, 18. * scale, 45., 2. * scale, GOLD);
+    }
+
     menu_label("PALOUSE PLUNDERS", 502.0, 119.0, 58.0, c(13, 21, 25));
     menu_label("PALOUSE PLUNDERS", 500.0, 116.0, 58.0, c(255, 237, 189));
     let mins = game.run_seconds() as u32 / 60;
@@ -2463,7 +2541,17 @@ fn draw_palouse_menu(game: &Game, world: &WorldMap) {
     let hot = menu_hover(b);
     menu_fill(b, if hot { c(199, 53, 74) } else { c(158, 38, 60) });
     draw_rectangle_lines(b.x, b.y, b.w, b.h, 3.0 * scale, c(255, 209, 117));
+    for i in 0..3 {
+        let px = b.x + 20. * scale + i as f32 * 13. * scale;
+        draw_triangle(
+            vec2(px, b.y + 12. * scale),
+            vec2(px + 10. * scale, b.y + b.h / 2.),
+            vec2(px, b.y + b.h - 12. * scale),
+            Color::new(1., 0.77, 0.32, 0.5 + 0.4 * pulse),
+        );
+    }
     menu_label("START SURVIVAL", 500.0, 538.0, 31.0, WHITE);
+    palouse_snowfall(t);
     menu_label(
         "Click a map or press 1-3  /  Enter to play  /  Esc to quit",
         500.0,
@@ -2804,15 +2892,14 @@ fn draw_local_map_detail(stage: crate::game::stage::Stage, view: Rect) {
                 }
                 for y in [1070.0, 1300.0] {
                     stage_rect(Rect::new(x, y, 38.0, 17.0), stage_color(164, 147, 132));
-                    if i % 5 == 0
-                        && !((1400.0..1720.0).contains(&x) || (2500.0..2700.0).contains(&x))
+                    if i % 5 == 0 && !((510.0..720.0).contains(&x) || (2500.0..2700.0).contains(&x))
                     {
                         draw_ellipse(x, y + 8.0, 10.0, 4.0, 0.0, Color::new(0.1, 0.1, 0.1, 0.3));
                         stage_line(vec2(x, y), vec2(x, y - 32.0), 3.0, stage_color(35, 40, 40));
                         draw_circle(x, y - 34.0, 5.0, stage_color(245, 222, 145));
                     }
                 }
-                if i % 9 == 0 && !((1400.0..1720.0).contains(&x) || (2500.0..2700.0).contains(&x)) {
+                if i % 9 == 0 && !((510.0..720.0).contains(&x) || (2500.0..2700.0).contains(&x)) {
                     let p = vec2(x, 1150.0);
                     stage_line(p + vec2(15.0, 0.0), p - vec2(20.0, 0.0), 4.0, WHITE);
                     draw_triangle(
@@ -2823,7 +2910,7 @@ fn draw_local_map_detail(stage: crate::game::stage::Stage, view: Rect) {
                     );
                 }
             }
-            for x in [1390.0, 1705.0, 2500.0, 2685.0] {
+            for x in [510.0, 705.0, 2500.0, 2685.0] {
                 for y in [1090.0, 1285.0] {
                     stage_rect(Rect::new(x, y, 18.0, 10.0), stage_color(215, 187, 105));
                 }
@@ -3039,7 +3126,7 @@ fn palouse_campus_detail(stage: crate::game::stage::Stage, view: Rect) {
                 if !visible(vec2(x, 565.0)) {
                     continue;
                 }
-                if (1400.0..1720.0).contains(&x) || (2500.0..2700.0).contains(&x) {
+                if (510.0..720.0).contains(&x) || (2500.0..2700.0).contains(&x) {
                     continue;
                 }
                 stage_line(
@@ -3124,12 +3211,6 @@ fn palouse_campus_facade(l: &crate::game::stage::Landmark) {
             Rect::new(x + w * 0.07, y + h * 0.40, w * 0.86, h * 0.12),
             stage_color(146, 30, 48),
         );
-        stage_label(
-            "COMPTON UNION BUILDING",
-            vec2(x + w * 0.5, y + h * 0.48),
-            20,
-        );
-        stage_label("THE BOOKIE", vec2(x + w * 0.78, y + h * 0.73), 15);
     } else if l.name.contains("Terrell Library") {
         // Library's real rooftop greenspace and glass atrium, stylized to the existing footprint.
         stage_rect(
@@ -3169,7 +3250,6 @@ fn palouse_campus_facade(l: &crate::game::stage::Landmark) {
                 stage_color(118, 24, 39),
             );
         }
-        stage_label("CRIMSON CUBE", vec2(x + w * 0.5, y + h * 0.40), 18);
     }
 }
 #[cfg(test)]
@@ -3502,23 +3582,25 @@ fn palouse_status_fx(enemy: &dyn crate::game::enemy::Enemy, time: f32) {
 }
 fn palouse_upgrade_panel(game: &Game) {
     use crate::game::arsenal::PALOUSE_ABILITIES;
-    let sw = screen_width();
-    let sh = screen_height();
-    let scale = (sw / 1100.).min(sh / 680.).clamp(0.54, 1.5);
-    let w = (sw - 32.).min(1100. * scale);
-    let x = (sw - w) * 0.5;
-    let top = (sh - 640. * scale).max(12.) * 0.5;
+    let (x, top, w, scale, gap) = palouse_upgrade_geometry();
     let load = game.palouse_loadout();
-    let gap = 8. * scale;
     let cw = (w - 2. * gap) / 3.;
     let ch = 78. * scale;
     let panel = Color::new(0.06, 0.10, 0.15, 0.96);
     let dim = stage_color(143, 155, 163);
     draw_rectangle(x - 8., top - 8., w + 16., 630. * scale + 16., panel);
-    draw_text("LEVEL UP", x, top + 28. * scale, 35. * scale, GOLD);
+    palouse_text(
+        "CHOOSE YOUR POWER",
+        x,
+        top + 28. * scale,
+        35. * scale,
+        GOLD,
+        true,
+    );
     let count = format!(
-        "{} / 3 equipped  |  {} choices",
-        load.count(),
+        "RANGED {}/2  |  MELEE {}/1  |  {} choices",
+        load.ranged_count(),
+        load.melee_count(),
         game.pending_upgrades()
     );
     draw_text(&count, x, top + 51. * scale, 18. * scale, WHITE);
@@ -3529,21 +3611,41 @@ fn palouse_upgrade_panel(game: &Game) {
     ];
     for (i, s) in stats.iter().enumerate() {
         let xx = x + i as f32 * (cw + gap);
+        let r = Rect::new(xx, top + 66. * scale, cw, 38. * scale);
+        let capped = [
+            game.damage_upgrades() >= 3,
+            game.attack_speed_upgrades() >= 3,
+            game.palouse_movement_capped(),
+        ][i];
         draw_rectangle(
-            xx,
-            top + 66. * scale,
-            cw,
-            38. * scale,
-            stage_color(52, 65, 75),
+            r.x,
+            r.y,
+            r.w,
+            r.h,
+            if capped {
+                stage_color(34, 40, 48)
+            } else if menu_hover(r) {
+                stage_color(80, 98, 111)
+            } else {
+                stage_color(52, 65, 75)
+            },
         );
-        draw_text(s, xx + 8. * scale, top + 90. * scale, 18. * scale, WHITE);
+        palouse_text(
+            s,
+            xx + 8. * scale,
+            top + 90. * scale,
+            18. * scale,
+            if capped { dim } else { WHITE },
+            false,
+        );
     }
-    draw_text(
-        "RANGED AREA ATTACKS",
+    palouse_text(
+        "RANGED AREA ATTACKS  /  TWO SLOTS",
         x,
         top + 129. * scale,
         19. * scale,
         SKYBLUE,
+        true,
     );
     // Two rows of four ranged cards, one row of four melee cards.
     let cardw = (w - 3. * gap) / 4.;
@@ -3555,17 +3657,23 @@ fn palouse_upgrade_panel(game: &Game) {
         let level = load.level(id);
         let ok = load.can_buy(id);
         let c = palouse_ability_color(id);
+        let hover = ok && menu_hover(Rect::new(xx, yy, cardw, ch));
         draw_rectangle(
             xx,
             yy,
             cardw,
             ch,
-            if ok {
+            if hover {
+                stage_color(55, 78, 89)
+            } else if ok {
                 stage_color(28, 43, 53)
             } else {
                 stage_color(35, 39, 45)
             },
         );
+        if hover {
+            draw_rectangle_lines(xx, yy, cardw, ch, 2. * scale, GOLD);
+        }
         draw_rectangle(xx, yy, 4. * scale, ch, if ok { c } else { DARKGRAY });
         if level > 0 {
             draw_rectangle_lines(xx, yy, cardw, ch, 1.5 * scale, c);
@@ -3577,31 +3685,34 @@ fn palouse_upgrade_panel(game: &Game) {
             22. * scale,
             if ok { c } else { dim },
         );
-        draw_text(
+        palouse_text(
             spec.name,
             xx + 31. * scale,
             yy + 21. * scale,
             17. * scale,
             if ok { WHITE } else { dim },
+            true,
         );
-        draw_text(
+        palouse_text(
             spec.detail,
             xx + 9. * scale,
             yy + 41. * scale,
             12.5 * scale,
             dim,
+            false,
         );
         let stat = format!(
             "{} dmg | {:.1}s",
             spec.damage + (level.saturating_sub(1) as u16) * 3,
             spec.cooldown
         );
-        draw_text(
+        palouse_text(
             &stat,
             xx + 9. * scale,
             yy + 58. * scale,
             12.5 * scale,
             if ok { c } else { dim },
+            false,
         );
         for rank in 0..3 {
             draw_rectangle(
@@ -3613,24 +3724,46 @@ fn palouse_upgrade_panel(game: &Game) {
             );
         }
         if !ok {
-            let label = if level == 3 { "MAX" } else { "FULL" };
+            let label = if level == 3 { "MAX" } else { "SLOT FULL" };
             draw_text(
                 label,
-                xx + cardw - 38. * scale,
+                xx + cardw - 66. * scale,
                 yy + 70. * scale,
                 11. * scale,
                 dim,
             );
         }
     }
-    draw_text(
-        "MELEE / CLOSE AREA",
+    palouse_text(
+        "MELEE / CLOSE AREA  /  ONE SLOT",
         x,
         top + 346. * scale,
         19. * scale,
         stage_color(237, 181, 111),
+        true,
     );
-    let footer = "Choose a key | Enter: skip | each weapon has 3 levels; base fire rate affects slingshot only";
+    let footer = "Click a card or press its key | 3 levels per ability | base fire rate affects slingshot only";
+    let skip = palouse_skip_rect();
+    draw_rectangle(
+        skip.x,
+        skip.y,
+        skip.w,
+        skip.h,
+        if menu_hover(skip) {
+            stage_color(77, 85, 100)
+        } else {
+            stage_color(46, 57, 69)
+        },
+    );
+    draw_rectangle_lines(skip.x, skip.y, skip.w, skip.h, 1.5, GRAY);
+    palouse_text(
+        "SKIP / ENTER",
+        skip.x + 10. * scale,
+        skip.y + 23. * scale,
+        16. * scale,
+        WHITE,
+        true,
+    );
     draw_text(footer, x, top + 477. * scale, 15. * scale, dim);
     let pulse = 0.6 + 0.4 * (get_time() as f32 * 3.).sin();
     draw_rectangle(x, top + 487. * scale, w * 0.18 * pulse, 2. * scale, GOLD);
@@ -3652,6 +3785,17 @@ fn palouse_lamp(p: Vec2) {
         2.6,
         stage_color(43, 50, 55),
     );
+    let dark = PALOUSE_LIGHT.with(|l| l.get() >= 2);
+    if dark {
+        for i in 1..=4 {
+            draw_circle(
+                p.x + 8.,
+                p.y - 45.,
+                i as f32 * 8.,
+                Color::new(1., 0.81, 0.42, 0.035),
+            );
+        }
+    }
     draw_circle(p.x + 8., p.y - 45., 13., Color::new(1., 0.83, 0.45, 0.07));
     draw_poly(p.x + 8., p.y - 43., 4, 6., 45., stage_color(246, 226, 169));
     draw_triangle(
@@ -3692,12 +3836,12 @@ fn palouse_winter_ground(stage: crate::game::stage::Stage, view: Rect) {
     }
     match stage {
         Stage::Campus => {
-            for i in 0..24 {
-                let x = 60. + i as f32 * 132.;
+            for i in 0..12 {
+                let x = 990. + i as f32 * 120.;
                 if x < view.x - 80. || x > view.x + view.w + 80. {
                     continue;
                 }
-                for y in [1150., 1325.] {
+                for y in [1058., 1232.] {
                     draw_ellipse(x, y, 36., 5., 0., Color::new(0.90, 0.95, 1., 0.37));
                 }
             }
@@ -3745,18 +3889,25 @@ fn palouse_snow_roof(l: &crate::game::stage::Landmark) {
     );
 }
 fn palouse_snowfall(time: f32) {
-    let w = screen_width();
-    let h = screen_height();
-    for i in 0..52 {
+    let w = screen_width().max(1.);
+    let h = screen_height().max(1.);
+    let count = ((w * h / 10500.) as usize).clamp(90, 220);
+    for i in 0..count {
         let f = i as f32;
-        let x = (f * 197.3 + time * (8. + (i % 5) as f32 * 2.) + (time * 0.7 + f).sin() * 9.)
-            .rem_euclid(w.max(1.));
-        let y = (f * 91.7 + time * (20. + (i % 7) as f32 * 3.)).rem_euclid(h.max(1.));
+        let near = i % 4 == 0;
+        let speed = if near { 76. } else { 36. } + (i % 9) as f32 * 2.;
+        let x = (f * 197.37 + time * (19. + (i % 5) as f32 * 4.) + (time * 0.8 + f).sin() * 18.)
+            .rem_euclid(w);
+        let y = (f * 91.79 + time * speed).rem_euclid(h);
+        let r = if near { 1.85 } else { 0.85 } + (i % 3) as f32 * 0.25;
+        if near {
+            draw_line(x - 2.5, y - 7., x, y, 1.1, Color::new(0.9, 0.95, 1., 0.22));
+        }
         draw_circle(
             x,
             y,
-            0.8 + (i % 3) as f32 * 0.45,
-            Color::new(0.92, 0.96, 1., 0.24 + (i % 3) as f32 * 0.06),
+            r,
+            Color::new(0.95, 0.97, 1., if near { 0.55 } else { 0.35 }),
         );
     }
 }
@@ -3792,9 +3943,7 @@ fn palouse_architecture(l: &crate::game::stage::Landmark, stage: crate::game::st
             vec2(tx + tw * 0.5, ty - h * 0.15),
             dark,
         );
-        if n.contains("Bryan") {
-            stage_clock(vec2(tx + tw * 0.5, ty + h * 0.12), tw * 0.30);
-        } else {
+        if !n.contains("Bryan") {
             for j in 0..3 {
                 let xx = tx + tw * (0.2 + j as f32 * 0.3);
                 draw_circle(xx, ty + h * 0.21, tw * 0.09, glass);
@@ -3868,7 +4017,6 @@ fn palouse_architecture(l: &crate::game::stage::Landmark, stage: crate::game::st
             }
         }
         draw_rectangle(x + w * 0.39, y + h * 0.66, w * 0.22, h * 0.24, glass);
-        stage_label("CRIMSON CUBE", vec2(x + w * 0.5, y + h * 0.38), 19);
     } else if n.contains("Brelsford") || l.style == Style::Visitor {
         // Visitor center's large WSU concrete letters, glass hall, crimson volume and steel tower.
         stage_rect(
@@ -3900,7 +4048,7 @@ fn palouse_architecture(l: &crate::game::stage::Landmark, stage: crate::game::st
             Rect::new(x + w * 0.12, y + h * 0.48, w * 0.76, h * 0.18),
             stage_color(221, 199, 155),
         );
-        stage_label("AUDIAN", vec2(x + w * 0.5, y + h * 0.61), 24);
+
         for j in 0..14 {
             draw_circle(
                 x + w * 0.12 + j as f32 * w * 0.76 / 13.,
@@ -3918,7 +4066,6 @@ fn palouse_architecture(l: &crate::game::stage::Landmark, stage: crate::game::st
             Rect::new(x + w * 0.06, y + h * 0.52, w * 0.88, h * 0.19),
             stage_color(42, 84, 64),
         );
-        stage_label("RICO'S", vec2(x + w * 0.5, y + h * 0.65), 24);
         for j in 0..5 {
             let xx = x + w * (0.1 + j as f32 * 0.18);
             draw_rectangle(xx, y + h * 0.74, w * 0.13, h * 0.17, glass);
@@ -3934,7 +4081,6 @@ fn palouse_architecture(l: &crate::game::stage::Landmark, stage: crate::game::st
             Rect::new(x + w * 0.07, y + h * 0.45, w * 0.86, h * 0.16),
             stage_color(143, 27, 42),
         );
-        stage_label("SHIKI", vec2(x + w * 0.5, y + h * 0.56), 27);
         for j in 0..4 {
             let xx = x + w * (0.15 + j as f32 * 0.23);
             draw_circle(xx, y + h * 0.66, 6., stage_color(236, 91, 60));
@@ -3965,7 +4111,6 @@ fn palouse_architecture(l: &crate::game::stage::Landmark, stage: crate::game::st
                 );
             }
         }
-        stage_label(n, vec2(x + w * 0.5, y + h * 0.90), 16);
     } else if matches!(
         l.style,
         Style::Shop | Style::Academic | Style::Flatiron | Style::Library | Style::Thompson
@@ -4004,7 +4149,6 @@ fn palouse_architecture(l: &crate::game::stage::Landmark, stage: crate::game::st
                 Rect::new(x + w * 0.1, y + h * 0.45, w * 0.8, h * 0.11),
                 accent,
             );
-            stage_label(n, vec2(x + w * 0.5, y + h * 0.53), 14);
         }
     }
 }
@@ -4018,17 +4162,7 @@ fn palouse_frontback_enemy(enemy: &dyn crate::game::enemy::Enemy) -> bool {
     use EnemyKind::*;
     if !matches!(
         kind,
-        Husky
-            | WsuPolice
-            | Police
-            | FratGuy
-            | RivalMascot
-            | ScooterRider
-            | Coyote
-            | WildBoar
-            | Moose
-            | Bear
-            | Squirrel
+        Husky | WsuPolice | Police | FratGuy | RivalMascot | ScooterRider
     ) {
         return false;
     }
@@ -4139,4 +4273,561 @@ pub fn menu_duration_click() -> Option<u32> {
         .into_iter()
         .enumerate()
         .find_map(|(i, n)| menu_hover(menu_duration_rect(i)).then_some(n))
+}
+
+// PALOUSE_V019: optional installed system fonts; portable fallback is macroquad default.
+thread_local! {
+    static PALOUSE_FONTS:std::cell::RefCell<(Option<Font>,Option<Font>)>=std::cell::RefCell::new((None,None));
+    static PALOUSE_LIGHT:std::cell::Cell<u8>=std::cell::Cell::new(0);
+}
+pub async fn load_palouse_fonts() {
+    let folder = std::env::var("WINDIR").unwrap_or_else(|_| "C:/Windows".to_string());
+    let a = format!("{}/Fonts/impact.ttf", folder);
+    let b = format!("{}/Fonts/segoeui.ttf", folder);
+    let title = load_ttf_font(&a).await.ok();
+    let body = load_ttf_font(&b).await.ok();
+    PALOUSE_FONTS.with(|f| *f.borrow_mut() = (title, body));
+}
+fn palouse_text(text: &str, x: f32, y: f32, size: f32, color: Color, title: bool) {
+    PALOUSE_FONTS.with(|f| {
+        let f = f.borrow();
+        let font = if title { f.0.as_ref() } else { f.1.as_ref() };
+        draw_text_ex(
+            text,
+            x,
+            y,
+            TextParams {
+                font,
+                font_size: size.round().clamp(1., 65535.) as u16,
+                color,
+                ..Default::default()
+            },
+        );
+    });
+}
+pub fn palouse_new_lighting() {
+    PALOUSE_LIGHT.with(|l| l.set(macroquad::rand::gen_range(0, 4)));
+}
+fn palouse_lighting_name() -> &'static str {
+    PALOUSE_LIGHT.with(|l| ["Morning", "Dawn", "Sunset", "Night"][l.get() as usize])
+}
+fn palouse_lighting_overlay() {
+    let tint = PALOUSE_LIGHT.with(|l| match l.get() {
+        0 => Color::new(0.17, 0.22, 0.28, 0.10),
+        1 => Color::new(0.22, 0.24, 0.39, 0.19),
+        2 => Color::new(0.37, 0.18, 0.12, 0.20),
+        _ => Color::new(0.045, 0.085, 0.19, 0.36),
+    });
+    draw_rectangle(0., 0., screen_width(), screen_height(), tint);
+}
+fn palouse_upgrade_geometry() -> (f32, f32, f32, f32, f32) {
+    let sw = screen_width();
+    let sh = screen_height();
+    let scale = ((sw - 32.) / 1100.).min(sh / 680.).clamp(0.22, 1.5);
+    let w = (sw - 32.).min(1100. * scale);
+    let x = (sw - w) * 0.5;
+    let top = (sh - 640. * scale).max(12.) * 0.5;
+    (x, top, w, scale, 8. * scale)
+}
+fn palouse_skip_rect() -> Rect {
+    let (x, top, w, scale, _) = palouse_upgrade_geometry();
+    Rect::new(
+        x + w - 175. * scale,
+        top + 505. * scale,
+        175. * scale,
+        34. * scale,
+    )
+}
+pub fn palouse_skip_click() -> bool {
+    is_mouse_button_pressed(MouseButton::Left) && menu_hover(palouse_skip_rect())
+}
+pub fn palouse_upgrade_click(game: &Game) -> Option<crate::game::Upgrade> {
+    use crate::game::Upgrade;
+    if !is_mouse_button_pressed(MouseButton::Left) {
+        return None;
+    }
+    let (x, top, w, scale, gap) = palouse_upgrade_geometry();
+    let cw = (w - 2. * gap) / 3.;
+    for (i, u) in [
+        Upgrade::Damage,
+        Upgrade::AttackSpeed,
+        Upgrade::MovementSpeed,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if menu_hover(Rect::new(
+            x + i as f32 * (cw + gap),
+            top + 66. * scale,
+            cw,
+            38. * scale,
+        )) {
+            return Some(u);
+        }
+    }
+    let cardw = (w - 3. * gap) / 4.;
+    for id in 0..12 {
+        let row = id / 4;
+        let col = id % 4;
+        let xx = x + col as f32 * (cardw + gap);
+        let yy = top + (146. + row as f32 * 90. + if row == 2 { 27. } else { 0. }) * scale;
+        if game.palouse_loadout().can_buy(id) && menu_hover(Rect::new(xx, yy, cardw, 78. * scale)) {
+            return Some(Upgrade::PalouseAbility(id as u8));
+        }
+    }
+    None
+}
+fn palouse_campus_street_detail(view: Rect) {
+    let visible = |p: Vec2| {
+        p.x >= view.x && p.x <= view.x + view.w && p.y >= view.y && p.y <= view.y + view.h
+    };
+    for i in 0..29 {
+        let x = 990. + i as f32 * 48.;
+        for y in [1065., 1220.] {
+            let p = vec2(x, y);
+            if !visible(p) {
+                continue;
+            }
+            stage_line(p, p + vec2(43., 0.), 4., stage_color(137, 83, 70));
+            if i % 4 == 1 {
+                palouse_lamp(p + vec2(0., if y < 1100. { 9. } else { -8. }));
+            }
+        }
+    }
+    for i in 0..22 {
+        let y = 110. + i as f32 * 100.;
+        let p = vec2(2910., y);
+        if visible(p) {
+            palouse_lamp(p);
+        }
+    }
+    for i in 0..8 {
+        let p = vec2(1040. + i as f32 * 175., 1205.);
+        if visible(p) {
+            palouse_detail_bench(p);
+        }
+    }
+}
+fn palouse_cub_plaza(view: Rect) {
+    use crate::game::stage::Stage;
+    for l in Stage::Campus.landmarks() {
+        if !(l.name.contains("CUB") || l.name.contains("Stadium")) {
+            continue;
+        }
+        let r = l.bounds;
+        let p = vec2(r.x + r.w / 2., r.y + r.h + 20.);
+        if p.x < view.x || p.x > view.x + view.w || p.y < view.y || p.y > view.y + view.h {
+            continue;
+        }
+        if l.name.contains("CUB") {
+            stage_rect(
+                Rect::new(r.x + 8., r.y + r.h + 3., r.w - 16., 34.),
+                stage_color(182, 178, 166),
+            );
+            for i in 0..8 {
+                let x = r.x + 15. + i as f32 * (r.w - 30.) / 7.;
+                stage_line(vec2(x, r.y + r.h + 3.), vec2(x, r.y + r.h + 35.), 1., GRAY);
+            }
+            for f in [0.10, 0.90] {
+                palouse_detail_planter(vec2(r.x + r.w * f, p.y), 35.);
+            }
+        } else {
+            draw_rectangle(p.x - 22., p.y - 10., 44., 24., stage_color(144, 140, 131));
+            draw_ellipse(p.x - 5., p.y - 7., 16., 7., 0., stage_color(143, 94, 47));
+            draw_circle(p.x + 12., p.y - 12., 6., stage_color(166, 117, 63));
+            for d in [-14., -5., 6., 14.] {
+                stage_line(
+                    p + vec2(d, -5.),
+                    p + vec2(d - 3., 7.),
+                    3.,
+                    stage_color(112, 76, 45),
+                );
+            }
+        }
+    }
+}
+fn palouse_building_finish(l: &crate::game::stage::Landmark, stage: crate::game::stage::Stage) {
+    use crate::game::stage::{Stage, Style};
+    if l.name.is_empty()
+        || matches!(
+            l.style,
+            Style::Tree | Style::Rock | Style::Stadium | Style::Silo
+        )
+    {
+        return;
+    }
+    let r = l.bounds;
+    let (x, y, w, h) = (r.x, r.y, r.w, r.h);
+    let n = l.name;
+    let hash = n
+        .bytes()
+        .fold(17u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+    let trim = stage_color(211, 202, 183);
+    let shade = stage_color(50, 62, 70);
+    // Roof hardware, stepped parapets, vents, and separate glazing for each building type.
+    if matches!(
+        l.style,
+        Style::Academic | Style::Library | Style::Shop | Style::Glass | Style::Flatiron
+    ) {
+        let roof = if l.style == Style::Glass {
+            stage_color(116, 130, 136)
+        } else {
+            stage_color(92, 94, 91)
+        };
+        for i in 0..(2 + hash % 3) {
+            let xx = x + w * (0.12 + i as f32 * 0.17);
+            let yy = y + h * (0.12 + 0.06 * (i % 2) as f32);
+            let a = (w * 0.09).max(8.);
+            let b = (h * 0.08).max(6.);
+            stage_rect(
+                Rect::new(xx + 3., yy + 4., a, b),
+                Color::new(0.04, 0.06, 0.08, 0.3),
+            );
+            stage_rect(Rect::new(xx, yy, a, b), roof);
+            draw_rectangle_lines(xx, yy, a, b, 1.2, trim);
+            for j in 1..4 {
+                stage_line(
+                    vec2(xx + j as f32 * a / 4., yy),
+                    vec2(xx + j as f32 * a / 4., yy + b),
+                    1.,
+                    shade,
+                );
+            }
+        }
+        stage_line(vec2(x + 4., y + 4.), vec2(x + w - 4., y + 4.), 3., trim);
+    }
+    if stage == Stage::Downtown && matches!(l.style, Style::Shop | Style::Shiki | Style::Flatiron) {
+        let color = if n.contains("Rico") {
+            stage_color(41, 83, 61)
+        } else if n.contains("Audian") {
+            stage_color(129, 39, 48)
+        } else if n.contains("Shiki") {
+            stage_color(156, 33, 44)
+        } else {
+            [
+                stage_color(92, 113, 123),
+                stage_color(153, 111, 67),
+                stage_color(75, 96, 77),
+            ][hash as usize % 3]
+        };
+        for i in 0..5 {
+            let xx = x + w * (0.08 + i as f32 * 0.18);
+            stage_rect(
+                Rect::new(xx, y + h * 0.72, w * 0.14, h * 0.17),
+                stage_color(58, 87, 100),
+            );
+            draw_rectangle_lines(xx, y + h * 0.72, w * 0.14, h * 0.17, 1.8, trim);
+            stage_line(
+                vec2(xx + w * 0.07, y + h * 0.72),
+                vec2(xx + w * 0.07, y + h * 0.89),
+                1.,
+                trim,
+            );
+            draw_circle(xx + w * 0.10, y + h * 0.75, 2., GOLD);
+        }
+        stage_rect(Rect::new(x + 6., y + h * 0.63, w - 12., 6.), color);
+    }
+    if stage == Stage::Campus
+        && (n.contains("Thompson")
+            || n.contains("Bryan")
+            || n.contains("Honors")
+            || n.contains("Stevens"))
+    {
+        for i in 0..6 {
+            let xx = x + w * (0.10 + i as f32 * 0.15);
+            let yy = y + h * 0.68;
+            draw_circle(xx, yy, 5., trim);
+            draw_rectangle(xx - 5., yy, 10., h * 0.15, trim);
+            draw_circle(xx, yy, 3.4, shade);
+            draw_rectangle(xx - 3.4, yy, 6.8, h * 0.13, shade);
+        }
+        for frac in [0.58, 0.91] {
+            stage_line(
+                vec2(x + 3., y + h * frac),
+                vec2(x + w - 3., y + h * frac),
+                3.,
+                trim,
+            );
+        }
+    }
+    if n.contains("CUB") {
+        for i in 0..9 {
+            let xx = x + w * (0.06 + i as f32 * 0.1);
+            stage_line(vec2(xx, y + h * 0.67), vec2(xx, y + h * 0.92), 1.6, trim);
+        }
+        for i in 0..4 {
+            stage_line(
+                vec2(x + w * 0.34, y + h + 3. + i as f32 * 4.),
+                vec2(x + w * 0.66, y + h + 3. + i as f32 * 4.),
+                2.,
+                GRAY,
+            );
+        }
+    }
+    if n.contains("Visitor Center") {
+        let q = vec2(x + w * 0.12, y + h * 0.26);
+        for i in 0..5 {
+            stage_line(
+                q + vec2(0., i as f32 * 7.),
+                q + vec2(w * 0.13, i as f32 * 7.),
+                2.,
+                trim,
+            );
+        }
+        stage_line(q, q + vec2(0., -h * 0.12), 4., trim);
+    }
+    // Snow settles unevenly on outer ledges; occasional warm windows at dusk/night.
+    if !matches!(l.style, Style::Barn | Style::Farmhouse) {
+        for i in 0..6 {
+            let xx = x + w * (0.08 + i as f32 * 0.16);
+            let yy = y + h * 0.52;
+            draw_ellipse(xx, yy, w * 0.055, 2.5, 0., Color::new(0.89, 0.94, 1., 0.56));
+        }
+    }
+    let dark = PALOUSE_LIGHT.with(|v| v.get() >= 2);
+    if dark {
+        for i in 0..5 {
+            if (hash + i) % 3 == 0 {
+                let xx = x + w * (0.12 + i as f32 * 0.18);
+                let yy = y + h * 0.78;
+                draw_rectangle(xx - 4., yy - 5., 8., 10., Color::new(1., 0.76, 0.38, 0.78));
+            }
+        }
+    }
+}
+fn palouse_quadruped(e: &dyn crate::game::enemy::Enemy) -> bool {
+    use EnemyKind::*;
+    let k = e.kind();
+    if !matches!(k, Squirrel | Coyote | WildBoar | Moose | Bear) {
+        return false;
+    }
+    let v = e.visual();
+    let r = (k.radius() * 1.25).max(16.);
+    let p = e.position();
+    let d = e.palouse_heading().try_normalize().unwrap_or(Vec2::X);
+    let side = vec2(-d.y, d.x);
+    let angle = d.y.atan2(d.x).to_degrees();
+    let lift = v.lift * r * 0.65;
+    let body = match k {
+        Squirrel => stage_color(155, 104, 62),
+        Coyote => stage_color(174, 145, 98),
+        WildBoar => stage_color(104, 77, 65),
+        Moose => stage_color(116, 73, 46),
+        _ => stage_color(95, 63, 45),
+    };
+    let ink = stage_color(45, 34, 28);
+    let light = stage_color(211, 182, 139);
+    let center = p - vec2(0., lift);
+    draw_ellipse(
+        p.x,
+        p.y + 3.,
+        r * 0.85,
+        r * 0.37,
+        angle,
+        Color::new(0.08, 0.08, 0.10, 0.35),
+    );
+    for (i, along) in [-0.45, 0.46].into_iter().enumerate() {
+        for (j, sign) in [-1., 1.].into_iter().enumerate() {
+            let stride = if v.moving {
+                (v.stride + ((i + j) % 2) as f32 * std::f32::consts::PI).sin() * r * 0.29
+            } else {
+                0.
+            };
+            let hip = center + d * r * along + side * sign * r * 0.29;
+            let foot = hip + side * sign * r * 0.21 + d * stride + vec2(0., r * 0.26);
+            fx_line(hip, foot, r * 0.17, ink);
+            draw_ellipse(foot.x, foot.y, r * 0.16, r * 0.10, angle, body);
+        }
+    }
+    if k == Squirrel {
+        let q = center - d * r * 0.91;
+        draw_ellipse(q.x, q.y, r * 0.62, r * 0.31, angle + 22., ink);
+        draw_ellipse(q.x, q.y, r * 0.55, r * 0.25, angle + 22., body);
+    } else {
+        let a = center - d * r * 0.65;
+        fx_line(
+            a,
+            a - d * r * 0.45 + side * (v.stride.sin() * r * 0.12),
+            r * 0.11,
+            body,
+        );
+    }
+    draw_ellipse(center.x, center.y, r * 0.80, r * 0.43, angle, ink);
+    draw_ellipse(center.x, center.y, r * 0.73, r * 0.37, angle, body);
+    let head = center + d * r * 0.73;
+    draw_ellipse(head.x, head.y, r * 0.38, r * 0.30, angle, ink);
+    draw_ellipse(head.x, head.y, r * 0.32, r * 0.25, angle, body);
+    let nose = head + d * r * 0.27;
+    draw_ellipse(nose.x, nose.y, r * 0.21, r * 0.16, angle, light);
+    draw_circle(
+        nose.x + d.x * r * 0.15,
+        nose.y + d.y * r * 0.15,
+        r * 0.075,
+        ink,
+    );
+    for sign in [-1., 1.] {
+        let ear = head - d * r * 0.19 + side * sign * r * 0.23;
+        draw_triangle(
+            ear,
+            ear - d * r * 0.25 + side * sign * r * 0.16,
+            ear + d * r * 0.09 + side * sign * r * 0.09,
+            ink,
+        );
+        let eye = head + d * r * 0.09 + side * sign * r * 0.18;
+        draw_circle(eye.x, eye.y, r * 0.055, ink);
+        if k == Moose {
+            let a = ear + side * sign * r * 0.48;
+            fx_line(ear, a, 3., light);
+            for j in 0..3 {
+                fx_line(
+                    a - d * r * j as f32 * 0.12,
+                    a + side * sign * r * 0.20 - d * r * j as f32 * 0.12,
+                    2.,
+                    light,
+                );
+            }
+        }
+        if k == WildBoar {
+            let a = nose + side * sign * r * 0.12;
+            draw_triangle(a, a + d * r * 0.2, a + side * sign * r * 0.13, WHITE);
+        }
+    }
+    true
+}
+fn palouse_ability_detail(game: &Game) {
+    for fx in game.palouse_loadout().effects() {
+        let p = fx.position();
+        let t = fx.progress();
+        let c = palouse_ability_color(fx.id);
+        let r = fx.radius;
+        let alpha = (1. - t).clamp(0., 1.);
+        let col = |a: f32| Color::new(c.r, c.g, c.b, a.clamp(0., 1.));
+        if fx.phase == 0 {
+            let d = (fx.center - fx.from).normalize_or_zero();
+            let n = vec2(-d.y, d.x);
+            let v = 1. - t;
+            for j in 0..5 {
+                let a = p - d * (10. + j as f32 * 8.) * (0.5 + v);
+                let b = a - n * (3. + j as f32 * 0.8);
+                fx_line(a + n * 3., b, 1.4, col(v * 0.60));
+            }
+            continue;
+        }
+        let expand = 1. - (1. - t) * (1. - t);
+        match fx.id {
+            0 | 3 => {
+                for j in 0..16 {
+                    let a = j as f32 * 2.399;
+                    let d = vec2(a.cos(), a.sin());
+                    let q = p + d * r * expand * (0.35 + 0.65 * (j % 4) as f32 / 3.);
+                    draw_ellipse(
+                        q.x,
+                        q.y,
+                        5. + t * 7.,
+                        3. + t * 3.,
+                        a.to_degrees(),
+                        Color::new(0.50, 0.39, 0.26, alpha * 0.45),
+                    );
+                    draw_circle(q.x, q.y, 2.5, Color::new(1., 0.72, 0.28, alpha));
+                }
+            }
+            1 | 4 => {
+                for j in 0..10 {
+                    let a = j as f32 * 0.628;
+                    let d = vec2(a.cos(), a.sin());
+                    let n = vec2(-d.y, d.x);
+                    let q = p + d * r * expand;
+                    let m =
+                        p + d * r * expand * 0.54 + n * (j as f32 * 2.3 + fx.age * 17.).sin() * 16.;
+                    fx_line(p, m, 4., col(alpha * 0.3));
+                    fx_line(m, q, 2., col(alpha));
+                    fx_line(m, q, 0.7, Color::new(1., 1., 1., alpha));
+                }
+            }
+            2 | 5 => {
+                for j in 0..9 {
+                    let a = j as f32 * 0.698;
+                    let d = vec2(a.cos(), a.sin());
+                    let q = p + d * r * expand;
+                    let n = vec2(-d.y, d.x);
+                    draw_triangle(
+                        q + d * 8.,
+                        q - d * 6. + n * 4.,
+                        q - d * 6. - n * 4.,
+                        col(alpha),
+                    );
+                }
+            }
+            6 => {
+                for j in 0..8 {
+                    let a = j as f32 * 0.785;
+                    let q = p + vec2(a.cos(), a.sin()) * r * 0.64;
+                    draw_ellipse(q.x, q.y, 9., 4., a.to_degrees(), col(0.18 * alpha));
+                    draw_circle(q.x - 2., q.y - 2., 2., col(0.7 * alpha));
+                }
+            }
+            7 => {
+                if fx.phase == 4 {
+                    for j in 0..8 {
+                        let a = j as f32 * 0.785 + fx.age * 3.;
+                        let q = p + vec2(a.cos(), a.sin()) * r * 0.65;
+                        draw_circle(q.x, q.y, 2.5, Color::new(0.9, 0.97, 1., alpha));
+                    }
+                }
+            }
+            8 | 11 => {
+                let a = expand * std::f32::consts::TAU;
+                for j in 0..3 {
+                    let th = a - j as f32 * 0.26;
+                    let d = vec2(th.cos(), th.sin());
+                    let n = vec2(-d.y, d.x);
+                    let q = p + d * r * 0.90;
+                    draw_triangle(q + n * 19., q + d * 7., q - n * 22., col(alpha * 0.8));
+                    draw_triangle(
+                        q + n * 14.,
+                        q + d * 3.,
+                        q - n * 10.,
+                        Color::new(1., 0.97, 0.87, alpha * 0.8),
+                    );
+                }
+            }
+            9 => {
+                for j in 0..12 {
+                    let a = j as f32 * 0.524;
+                    let d = vec2(a.cos(), a.sin());
+                    let q = p + d * r * expand;
+                    fx_line(
+                        p + d * r * expand * 0.3,
+                        q,
+                        2.,
+                        Color::new(0.36, 0.25, 0.17, alpha),
+                    );
+                    draw_poly(
+                        q.x,
+                        q.y,
+                        4,
+                        4. + alpha * 6.,
+                        a.to_degrees(),
+                        col(alpha * 0.75),
+                    );
+                }
+            }
+            10 => {
+                for j in 0..16 {
+                    let a = j as f32 * 0.393 + fx.age * 0.45;
+                    let q = p + vec2(a.cos(), a.sin()) * r * (0.62 + 0.15 * (j % 3) as f32);
+                    draw_poly(
+                        q.x,
+                        q.y,
+                        4,
+                        4. + 2. * (j % 3) as f32,
+                        45.,
+                        col(0.55 + alpha * 0.2),
+                    );
+                    draw_circle(q.x, q.y, 1.5, WHITE);
+                }
+            }
+            _ => {}
+        }
+    }
 }

@@ -660,15 +660,7 @@ impl Brain {
         self.palouse_impact
     }
     fn palouse_landed(&mut self, kind: EnemyKind, p: Vec2, radius: f32) {
-        self.palouse_impact = Some((
-            p,
-            radius,
-            if kind.is_boss() || kind == EnemyKind::ScooterRider {
-                0.85
-            } else {
-                0.32
-            },
-        ));
+        self.palouse_impact = Some((p, radius, if kind.is_boss() { 0.85 } else { 0.32 }));
     }
 
     pub(super) fn throw_pose(&self, position: Vec2) -> Option<(Vec2, f32, ShotKind)> {
@@ -789,6 +781,29 @@ impl Brain {
 
         self.throw_left = (self.throw_left - seconds.max(0.0)).max(0.0);
         let mut dt = seconds.max(0.0);
+        // Ordinary scooters never stomp, explode, or enter attack recovery. They pursue
+        // continuously and briefly accelerate, with obstacle-aware steering throughout.
+        if kind == EnemyKind::ScooterRider {
+            self.phase = Phase::Chase;
+            while dt > 0.00001 {
+                let part = dt.min(0.035);
+                let boost =
+                    (self.age + 0.37).rem_euclid(3.4) < 0.32 && position.distance(player) > 65.0;
+                let pace = if boost { speed * 1.28 } else { speed };
+                *position = self.palouse_chase(
+                    kind,
+                    *position,
+                    player,
+                    pace * part,
+                    kind.radius(),
+                    scenery,
+                );
+                self.age += part;
+                dt -= part;
+            }
+            return;
+        }
+
         if kind == EnemyKind::Squirrel && self.age < 6.0 {
             let part = dt.min(6.0 - self.age);
             *position = self.palouse_chase(
@@ -996,23 +1011,16 @@ impl Brain {
                     }
                     dt -= distance / speed;
                     if distance >= left || position.distance(before) < distance * 0.1 {
-                        if kind.is_boss() || kind == EnemyKind::ScooterRider {
+                        if kind.is_boss() {
                             let radius = if kind == EnemyKind::ScooterBoss {
                                 105.0
-                            } else if kind == EnemyKind::ScooterRider {
-                                54.0
                             } else {
                                 62.0
                             };
                             self.palouse_landed(kind, *position, radius);
                             if !already_hit
                                 && !hit_now
-                                && matches!(
-                                    kind,
-                                    EnemyKind::ScooterRider
-                                        | EnemyKind::ScooterBoss
-                                        | EnemyKind::HuskyBoss
-                                )
+                                && matches!(kind, EnemyKind::ScooterBoss | EnemyKind::HuskyBoss)
                                 && position.distance(player) <= radius + PLAYER_RADIUS
                                 && !super::collision::blocked_segment(
                                     *position, player, 0.0, scenery,
@@ -1445,11 +1453,13 @@ fn palouse_combat_pattern(
     use EnemyKind::*;
     let step = index % 3;
     if kind == ScooterRider {
-        p.range = 280.0;
+        p.range = 95.0;
         p.windup = 0.18;
+        p.damage = 6;
+        p.push = 0.;
         p.action = Move::Dash {
-            distance: 355.0,
-            speed: 820.0,
+            distance: 65.0,
+            speed: 237.0,
         };
     } else if matches!(p.action, Move::Burst { .. }) && (!ranged || step == 1) {
         let (r, d, speed, damage) = match kind {
@@ -1573,4 +1583,35 @@ fn palouse_route(start: Vec2, target: Vec2, radius: f32, scenery: &[Scenery]) ->
         }
     }
     None
+}
+
+#[cfg(test)]
+mod scooter_v019_tests {
+    use super::*;
+    #[test]
+    fn regular_scooter_never_explodes_or_fires() {
+        let mut b = Brain::new(EnemyKind::ScooterRider);
+        b.palouse_role(true);
+        let mut p = Vec2::ZERO;
+        let mut shots = vec![];
+        let mut hit = None;
+        for _ in 0..300 {
+            b.step(
+                EnemyKind::ScooterRider,
+                &mut p,
+                185.,
+                1.,
+                vec2(180., 0.),
+                0.02,
+                &[],
+                &mut shots,
+                &mut hit,
+            );
+            assert!(b.palouse_impact().is_none());
+            assert!(b.cue(p).is_none());
+        }
+        assert!(shots.is_empty());
+        assert!(hit.is_none());
+        assert!(p.x > 100.);
+    }
 }
