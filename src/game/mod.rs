@@ -1,4 +1,5 @@
 pub mod arsenal;
+pub mod audio;
 mod collision;
 pub mod enemy;
 pub mod enemy_attacks;

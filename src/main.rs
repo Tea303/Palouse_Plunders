@@ -1,7 +1,11 @@
 mod game;
 mod ui;
 
-use game::{FrameInput, Game, Upgrade, map::WorldMap};
+use game::{
+    audio::{AudioManager, Sfx},
+    map::WorldMap,
+    FrameInput, Game, Upgrade,
+};
 use macroquad::prelude::*;
 
 #[macroquad::main("Palouse Plunders")]
@@ -11,7 +15,26 @@ async fn main() {
     let mut scenery = world.obstacles();
     game.select_stage(world.stage());
 
+    // Load audio assets once before the main loop starts
+    let mut audio = AudioManager::load().await;
+    let mut bgm_playing = true;
+    audio.play_bgm();
+
     loop {
+
+        //Temp audio control for testing
+        if is_key_pressed(KeyCode::P) {
+            audio.play_sfx(Sfx::Hit);
+        }
+        if is_key_pressed(KeyCode::M) {
+            if bgm_playing {
+                audio.stop_bgm();
+            } else {
+                audio.play_bgm();
+            }
+            bgm_playing = !bgm_playing;
+        }
+
         if game.screen() == game::Screen::Menu {
             use game::stage::Stage;
             let selected = if is_key_pressed(KeyCode::Key1) {
