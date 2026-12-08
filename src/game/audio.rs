@@ -21,7 +21,7 @@ pub enum BgmTrack {
 pub struct AudioManager {
     sfx: HashMap<Sfx, Sound>,
     last_played: HashMap<Sfx, f64>,
-    bgm: Option<Sound>,
+    bgm_tracks: HashMap<BgmTrack, Sound>,
     current_bgm: Option<BgmTrack>,
     pub bgm_muted: bool,
     pub master_volume: f32,
@@ -77,6 +77,7 @@ impl AudioManager {
             last_played: HashMap::new(),
             bgm_tracks,
             current_bgm: None,
+            bgm_muted: false,
             master_volume: 1.0,
             bgm_volume: 0.4,
             sfx_volume: 0.8,
@@ -166,8 +167,10 @@ impl AudioManager {
     }
 
     pub fn update_bgm_volume(&self) {
-        if let Some(sound) = &self.bgm {
-            set_sound_volume(sound, (self.master_volume * self.bgm_volume).clamp(0.0, 1.0));
+        if let Some(track) = self.current_bgm {
+            if let Some(sound) = self.bgm_tracks.get(&track) {
+                set_sound_volume(sound, (self.master_volume * self.bgm_volume).clamp(0.0, 1.0));
+            }
         }
     }
 }

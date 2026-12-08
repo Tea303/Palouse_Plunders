@@ -4,7 +4,7 @@ mod ui;
 use game::{
     audio::{AudioManager, BgmTrack},
     map::WorldMap,
-    FrameInput, Game, Upgrade,
+    FrameInput, Game, Screen, Upgrade,
 };
 use macroquad::prelude::*;
 
@@ -76,7 +76,7 @@ async fn main() {
             _ => BgmTrack::Stage(world.stage()),
         };
         audio.set_bgm(desired_bgm);
-        
+
         for sfx in game.drain_sfx() {
             audio.play_sfx(sfx);
         }

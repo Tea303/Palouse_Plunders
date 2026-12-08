@@ -5,3 +5,9 @@ edition = "2024"
 
 [dependencies]
 macroquad = { version = "0.4", features = ["audio"] }
+
+[profile.dev.package.lewton]
+opt-level = 3
+
+[profile.dev.package.quad-snd]
+opt-level = 3
