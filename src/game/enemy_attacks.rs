@@ -90,7 +90,8 @@ impl HostileShot {
                 let (sin, cos) = turn.sin_cos();
                 self.velocity = vec2(d.x * cos - d.y * sin, d.x * sin + d.y * cos) * speed;
             }
-            let next = before + self.velocity * step;
+            let next = before
+                + self.velocity * step * (0.35 + 0.65 * (self.remaining / 2.0).clamp(0.0, 1.0));
             if super::collision::blocked_segment(before, next, self.radius(), scenery) {
                 return false;
             }
@@ -562,6 +563,16 @@ enum Phase {
 
 #[derive(Debug)]
 pub(super) struct Brain {
+    palouse_waypoint: Option<Vec2>,
+    palouse_route_target: Vec2,
+    palouse_route_wait: f32,
+    palouse_takeoff: Option<(Vec2, f32)>,
+
+    palouse_stage_combat: bool,
+    palouse_ranged: bool,
+    palouse_attack_index: u32,
+    palouse_impact: Option<(Vec2, f32, f32)>,
+
     last_throw: Option<(Vec2, ShotKind)>,
     throw_left: f32,
     phase: Phase,
@@ -572,6 +583,16 @@ pub(super) struct Brain {
 impl Default for Brain {
     fn default() -> Self {
         Self {
+            palouse_waypoint: None,
+            palouse_route_target: Vec2::ZERO,
+            palouse_route_wait: 0.0,
+            palouse_takeoff: None,
+
+            palouse_stage_combat: false,
+            palouse_ranged: true,
+            palouse_attack_index: 0,
+            palouse_impact: None,
+
             last_throw: None,
             throw_left: 0.0,
             phase: Phase::Chase,
@@ -582,6 +603,74 @@ impl Default for Brain {
     }
 }
 impl Brain {
+    pub(super) fn palouse_takeoff(&self) -> Option<(Vec2, f32)> {
+        self.palouse_takeoff
+    }
+    fn palouse_chase(
+        &mut self,
+        kind: EnemyKind,
+        start: Vec2,
+        target: Vec2,
+        distance: f32,
+        radius: f32,
+        scenery: &[Scenery],
+    ) -> Vec2 {
+        use super::collision::{blocked_segment, chase_with_scenery, slide};
+        if scenery.is_empty() || !blocked_segment(start, target, radius, scenery) {
+            self.palouse_waypoint = None;
+            return chase_with_scenery(start, target, distance, radius, scenery);
+        }
+        // Most regular enemies retain cheap navigation. Use graph recovery if stuck; bosses route early.
+        let ordinary = chase_with_scenery(start, target, distance, radius, scenery);
+        if !kind.is_boss()
+            && self.palouse_waypoint.is_none()
+            && ordinary.distance(start) > distance * 0.35
+        {
+            return ordinary;
+        }
+        let invalid = self
+            .palouse_waypoint
+            .is_none_or(|p| start.distance(p) < 8.0 || blocked_segment(start, p, radius, scenery));
+        if self.palouse_route_wait <= 0.0
+            && (invalid || self.palouse_route_target.distance(target) > 100.0)
+        {
+            self.palouse_waypoint = palouse_route(start, target, radius, scenery);
+            self.palouse_route_target = target;
+            self.palouse_route_wait = if kind.is_boss() { 0.25 } else { 0.9 };
+        }
+        if let Some(p) = self.palouse_waypoint {
+            if !blocked_segment(start, p, radius, scenery) {
+                let d = p - start;
+                return slide(
+                    start,
+                    d.normalize_or_zero() * distance.min(d.length()),
+                    radius,
+                    scenery,
+                );
+            }
+        }
+        ordinary
+    }
+
+    pub(super) fn palouse_role(&mut self, ranged: bool) {
+        self.palouse_stage_combat = true;
+        self.palouse_ranged = ranged;
+    }
+    pub(super) fn palouse_impact(&self) -> Option<(Vec2, f32, f32)> {
+        self.palouse_impact
+    }
+    fn palouse_landed(&mut self, kind: EnemyKind, p: Vec2, radius: f32) {
+        self.palouse_impact = Some((
+            p,
+            radius,
+            if kind.is_boss() || kind == EnemyKind::ScooterRider {
+                0.85
+            } else {
+                0.32
+            },
+        ));
+    }
+
     pub(super) fn throw_pose(&self, position: Vec2) -> Option<(Vec2, f32, ShotKind)> {
         if let Phase::Windup {
             left,
@@ -679,11 +768,31 @@ impl Brain {
         shots: &mut Vec<HostileShot>,
         hit: &mut Option<EnemyHit>,
     ) {
+        self.palouse_route_wait = (self.palouse_route_wait - seconds.max(0.0)).max(0.0);
+        self.palouse_takeoff = self
+            .palouse_takeoff
+            .and_then(|(p, t)| (t > seconds.max(0.0)).then_some((p, t - seconds.max(0.0))));
+
+        self.palouse_impact = self.palouse_impact.and_then(|(p, r, t)| {
+            let t = t - seconds.max(0.0);
+            (t > 0.0).then_some((p, r, t))
+        });
+        let speed = if rage_active(kind, health) {
+            speed * if health <= 0.25 { 1.85 } else { 1.60 }
+        } else if kind.is_boss() && health <= 0.25 {
+            speed * 1.48
+        } else if kind.is_boss() && health <= 0.5 {
+            speed * 1.28
+        } else {
+            speed
+        };
+
         self.throw_left = (self.throw_left - seconds.max(0.0)).max(0.0);
         let mut dt = seconds.max(0.0);
         if kind == EnemyKind::Squirrel && self.age < 6.0 {
             let part = dt.min(6.0 - self.age);
-            *position = super::collision::chase_with_scenery(
+            *position = self.palouse_chase(
+                kind,
                 *position,
                 player,
                 speed * part,
@@ -698,7 +807,27 @@ impl Brain {
             match self.phase {
                 Phase::Chase => {
                     let p = phase_pattern(kind, self.alternate, health);
+                    let mut p = palouse_combat_pattern(
+                        p,
+                        kind,
+                        health,
+                        position.distance(player),
+                        self.palouse_attack_index,
+                        self.palouse_stage_combat,
+                        self.palouse_ranged,
+                    );
+                    if kind.is_boss()
+                        && super::collision::blocked_segment(
+                            *position,
+                            player,
+                            kind.radius(),
+                            scenery,
+                        )
+                    {
+                        p.range = 0.0;
+                    }
                     if self.cooldown <= 0.0 && position.distance(player) <= p.range {
+                        self.palouse_attack_index = self.palouse_attack_index.wrapping_add(1);
                         self.phase = Phase::Windup {
                             left: p.windup,
                             target: player,
@@ -728,7 +857,8 @@ impl Brain {
                     {
                         target = *position;
                     }
-                    *position = super::collision::chase_with_scenery(
+                    *position = self.palouse_chase(
+                        kind,
                         *position,
                         target,
                         speed * part,
@@ -757,7 +887,8 @@ impl Brain {
                         kind.radius() + PLAYER_RADIUS + 5.0
                     };
                     let travel = (distance - keep_space).max(0.0).min(speed * part);
-                    *position = super::collision::chase_with_scenery(
+                    *position = self.palouse_chase(
+                        kind,
                         *position,
                         approach,
                         travel,
@@ -777,6 +908,9 @@ impl Brain {
                     self.alternate = !self.alternate;
                     match p.action {
                         Move::Dash { distance, .. } => {
+                            if kind.is_boss() {
+                                self.palouse_takeoff = Some((*position, 0.18));
+                            }
                             self.phase = Phase::Dash {
                                 left: distance,
                                 direction: direction(*position, target),
@@ -785,6 +919,7 @@ impl Brain {
                             }
                         }
                         Move::Slam { radius } => {
+                            self.palouse_landed(kind, *position, radius);
                             if position.distance(player) <= radius + PLAYER_RADIUS {
                                 record_hit(
                                     hit,
@@ -834,6 +969,14 @@ impl Brain {
                     };
                     let distance = (dt * speed).min(left);
                     let before = *position;
+                    let direction =
+                        if matches!(kind, EnemyKind::ScooterRider | EnemyKind::ScooterBoss) {
+                            let aim = (player - *position).normalize_or_zero();
+                            let turn = (distance / speed * 5.0).clamp(0.0, 0.65);
+                            (direction * (1.0 - turn) + aim * turn).normalize_or_zero()
+                        } else {
+                            direction
+                        };
                     *position = super::collision::slide(
                         *position,
                         direction * distance,
@@ -853,6 +996,34 @@ impl Brain {
                     }
                     dt -= distance / speed;
                     if distance >= left || position.distance(before) < distance * 0.1 {
+                        if kind.is_boss() || kind == EnemyKind::ScooterRider {
+                            let radius = if kind == EnemyKind::ScooterBoss {
+                                105.0
+                            } else if kind == EnemyKind::ScooterRider {
+                                54.0
+                            } else {
+                                62.0
+                            };
+                            self.palouse_landed(kind, *position, radius);
+                            if !already_hit
+                                && !hit_now
+                                && matches!(
+                                    kind,
+                                    EnemyKind::ScooterRider
+                                        | EnemyKind::ScooterBoss
+                                        | EnemyKind::HuskyBoss
+                                )
+                                && position.distance(player) <= radius + PLAYER_RADIUS
+                                && !super::collision::blocked_segment(
+                                    *position, player, 0.0, scenery,
+                                )
+                            {
+                                record_hit(
+                                    hit,
+                                    EnemyHit::new(p.damage, p.slow, *position, player, p.push),
+                                );
+                            }
+                        }
                         self.recover(p);
                     } else {
                         self.phase = Phase::Dash {
@@ -1171,4 +1342,235 @@ mod motion_throw_regressions {
         assert!(brain.throw_pose(p).unwrap().1 >= 1.0);
         assert_eq!(shots[0].remaining, 2.0);
     }
+}
+
+// PALOUSE_CUMULATIVE_V013
+
+// PALOUSE_BOSS_RAGE_V1: only the two campus bosses transform.
+fn rage_active(kind: EnemyKind, health: f32) -> bool {
+    health <= 0.5 && matches!(kind, EnemyKind::HuskyBoss | EnemyKind::ScooterBoss)
+}
+fn rage_attack(
+    mut p: Pattern,
+    kind: EnemyKind,
+    health: f32,
+    distance: f32,
+    alternate: bool,
+) -> Pattern {
+    if !rage_active(kind, health) {
+        return p;
+    }
+    let final_phase = health <= 0.25;
+    p.cooldown = if final_phase { 0.65 } else { 0.90 };
+    p.windup = if final_phase { 0.18 } else { 0.26 };
+    if kind == EnemyKind::HuskyBoss {
+        p.damage = if final_phase { 33 } else { 28 };
+        p.push = 32.0;
+        p.slow = 0.0;
+        if distance <= 85.0 && alternate {
+            p.action = Move::Slam { radius: 82.0 };
+            p.range = 82.0 + PLAYER_RADIUS;
+        } else {
+            p.range = 345.0;
+            p.action = Move::Dash {
+                distance: if distance <= 170.0 { 220.0 } else { 390.0 },
+                speed: if final_phase { 780.0 } else { 660.0 },
+            };
+        }
+    } else {
+        p.damage = if final_phase { 35 } else { 29 };
+        p.push = 58.0;
+        p.slow = 0.3;
+        if distance <= 125.0 && alternate {
+            p.action = Move::Slam { radius: 125.0 };
+            p.range = 125.0 + PLAYER_RADIUS;
+        } else {
+            p.range = 480.0;
+            p.action = Move::Dash {
+                distance: if alternate { 470.0 } else { 600.0 },
+                speed: if final_phase { 1120.0 } else { 980.0 },
+            };
+        }
+    }
+    p
+}
+
+// Spawn-stable ranged roles and additional melee patterns; bosses retain their normal range-based patterns until enraged.
+fn palouse_combat_pattern(
+    mut p: Pattern,
+    kind: EnemyKind,
+    health: f32,
+    distance: f32,
+    index: u32,
+    stage_combat: bool,
+    ranged: bool,
+) -> Pattern {
+    if rage_active(kind, health) {
+        return rage_attack(p, kind, health, distance, index % 2 != 0);
+    }
+    if kind.is_boss() {
+        // Short swipes, medium stomps, and long dashes/volleys. Keep a recovery window.
+        if distance < 75.0 && index % 3 != 2 {
+            p.range = 90.0;
+            p.windup = 0.28;
+            p.action = Move::Slam { radius: 78.0 };
+            p.push = 22.0;
+        } else if distance < 155.0 && index % 3 == 1 {
+            p.range = 170.0;
+            p.windup = 0.48;
+            p.action = Move::Slam { radius: 160.0 };
+        } else if distance >= 155.0 && matches!(p.action, Move::Slam { .. }) {
+            p.range = 340.0;
+            p.windup = 0.48;
+            p.action = Move::Dash {
+                distance: 360.0,
+                speed: 500.0,
+            };
+        }
+        if health <= 0.5 {
+            p.cooldown = (p.cooldown * if health <= 0.25 { 0.70 } else { 0.82 }).max(0.50);
+            p.damage = p.damage.saturating_add(if health <= 0.25 { 5 } else { 3 });
+            if let Move::Dash { distance, speed } = p.action {
+                p.action = Move::Dash {
+                    distance,
+                    speed: speed * if health <= 0.25 { 1.22 } else { 1.12 },
+                };
+            }
+        }
+        return p;
+    }
+    if !stage_combat {
+        return p;
+    }
+    use EnemyKind::*;
+    let step = index % 3;
+    if kind == ScooterRider {
+        p.range = 280.0;
+        p.windup = 0.18;
+        p.action = Move::Dash {
+            distance: 355.0,
+            speed: 820.0,
+        };
+    } else if matches!(p.action, Move::Burst { .. }) && (!ranged || step == 1) {
+        let (r, d, speed, damage) = match kind {
+            Squirrel => (38.0, 85.0, 280.0, 6),
+            FratGuy => (56.0, 140.0, 365.0, 12),
+            WsuPolice => (67.0, 125.0, 330.0, 12),
+            Scarecrow => (75.0, 150.0, 325.0, 13),
+            BeerCan => (80.0, 225.0, 420.0, 12),
+            Raven | StreetPigeon => (48.0, 180.0, 405.0, 9),
+            _ => (65.0, 140.0, 350.0, p.damage),
+        };
+        p.damage = damage;
+        p.windup = 0.24;
+        p.action = if step == 1 {
+            Move::Slam { radius: r }
+        } else {
+            Move::Dash { distance: d, speed }
+        };
+    } else if step == 2 && !matches!(p.action, Move::Burst { .. }) {
+        p.action = match kind {
+            Husky => Move::Slam { radius: 65.0 },
+            Coyote | Raven | StreetPigeon => Move::Slam { radius: 48.0 },
+            Tumbleweed | WildBoar | Moose | RunawayCart => Move::Slam { radius: 75.0 },
+            Bear | RivalMascot | Police => Move::Dash {
+                distance: 120.0,
+                speed: 390.0,
+            },
+            _ => p.action,
+        };
+    }
+    match p.action {
+        Move::Slam { radius } => p.range = radius + PLAYER_RADIUS,
+        Move::Dash { distance, .. } => p.range = p.range.min(distance + PLAYER_RADIUS),
+        _ => {}
+    }
+    p
+}
+
+#[cfg(test)]
+mod boss_rage_regressions {
+    use super::*;
+    #[test]
+    fn only_campus_bosses_transform_at_half_health() {
+        for kind in [EnemyKind::HuskyBoss, EnemyKind::ScooterBoss] {
+            assert!(!rage_active(kind, 0.51));
+            assert!(rage_active(kind, 0.5));
+        }
+        assert!(!rage_active(EnemyKind::Husky, 0.1));
+        assert!(!rage_active(EnemyKind::ScooterRider, 0.1));
+    }
+    #[test]
+    fn rage_attacks_vary_by_distance_and_final_phase() {
+        for kind in [EnemyKind::HuskyBoss, EnemyKind::ScooterBoss] {
+            let p = pattern(kind, false, false);
+            let near = rage_attack(p, kind, 0.5, 30.0, true);
+            assert!(matches!(near.action, Move::Slam { .. }));
+            let far = rage_attack(p, kind, 0.5, 220.0, false);
+            let final_attack = rage_attack(p, kind, 0.2, 220.0, false);
+            let Move::Dash { speed: s1, .. } = far.action else {
+                panic!("expected dash")
+            };
+            let Move::Dash { speed: s2, .. } = final_attack.action else {
+                panic!("expected dash")
+            };
+            assert!(s2 > s1);
+            assert!(final_attack.cooldown < far.cooldown);
+        }
+    }
+}
+
+// PALOUSE_NAV_V016: obstacle corner visibility graph, with a cached first waypoint.
+fn palouse_route(start: Vec2, target: Vec2, radius: f32, scenery: &[Scenery]) -> Option<Vec2> {
+    use super::collision::blocked_segment;
+    if !blocked_segment(start, target, radius, scenery) {
+        return Some(target);
+    }
+    let mut nodes = vec![start, target];
+    let pad = radius + 5.0;
+    for o in scenery {
+        let r = o.bounds;
+        for p in [
+            vec2(r.x - pad, r.y - pad),
+            vec2(r.x + r.w + pad, r.y - pad),
+            vec2(r.x - pad, r.y + r.h + pad),
+            vec2(r.x + r.w + pad, r.y + r.h + pad),
+        ] {
+            if !blocked_segment(p, p, radius, scenery) {
+                nodes.push(p);
+            }
+        }
+    }
+    let n = nodes.len();
+    let mut dist = vec![f32::INFINITY; n];
+    let mut prev = vec![usize::MAX; n];
+    let mut done = vec![false; n];
+    dist[0] = 0.0;
+    for _ in 0..n {
+        let Some(u) = (0..n)
+            .filter(|&k| !done[k] && dist[k].is_finite())
+            .min_by(|&a, &b| dist[a].total_cmp(&dist[b]))
+        else {
+            break;
+        };
+        if u == 1 {
+            let mut p = 1;
+            while prev[p] != 0 && prev[p] != usize::MAX {
+                p = prev[p];
+            }
+            return (prev[p] == 0).then_some(nodes[p]);
+        }
+        done[u] = true;
+        for v in 1..n {
+            if done[v] {
+                continue;
+            }
+            let cost = dist[u] + nodes[u].distance(nodes[v]);
+            if cost < dist[v] && !blocked_segment(nodes[u], nodes[v], radius, scenery) {
+                dist[v] = cost;
+                prev[v] = u;
+            }
+        }
+    }
+    None
 }

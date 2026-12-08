@@ -20,6 +20,10 @@ impl ExtraWeapon {
 
 #[derive(Debug)]
 pub struct Arsenal {
+    palouse_frost_level: u8,
+    palouse_frost_cd: f32,
+    palouse_frost_fx: Option<(Vec2, f32, f32)>,
+
     unlocked: [bool; 3],
     cooldown: [f32; 3],
     damage_bonus: u16,
@@ -32,6 +36,10 @@ pub struct Arsenal {
 impl Default for Arsenal {
     fn default() -> Self {
         Self {
+            palouse_frost_level: 0,
+            palouse_frost_cd: 0.0,
+            palouse_frost_fx: None,
+
             unlocked: [false; 3],
             cooldown: [0.0; 3],
             damage_bonus: 0,
@@ -44,8 +52,23 @@ impl Default for Arsenal {
 }
 
 impl Arsenal {
+    pub fn palouse_frost_level(&self) -> u8 {
+        self.palouse_frost_level
+    }
+    pub(super) fn palouse_upgrade_frost(&mut self) -> bool {
+        if self.palouse_frost_level >= 3 {
+            return false;
+        }
+        self.palouse_frost_level += 1;
+        self.palouse_frost_cd = 0.0;
+        true
+    }
+    pub fn palouse_frost_fx(&self) -> Option<(Vec2, f32, f32)> {
+        self.palouse_frost_fx
+    }
+
     const SCYTHE_FX_TIME: f32 = 0.42;
-    const INTERVALS: [f32; 3] = [1.25, 1.3, 1.6];
+    const INTERVALS: [f32; 3] = [1.25, 0.95, 1.6];
 
     pub fn is_unlocked(&self, weapon: ExtraWeapon) -> bool {
         self.unlocked[weapon.index()]
@@ -90,6 +113,9 @@ impl Arsenal {
                 names.push(name);
             }
         }
+        if self.palouse_frost_level > 0 {
+            names.push("Frost Pulse".into());
+        }
         names.join(", ")
     }
 
@@ -121,6 +147,29 @@ impl Arsenal {
     pub(super) fn tick(&mut self, dt: f32, origin: Vec2, enemies: &mut EnemyField) -> u32 {
         let dt = dt.max(0.0);
         let mut defeated = 0;
+        self.palouse_frost_cd = (self.palouse_frost_cd - dt).max(0.0);
+        self.palouse_frost_fx = self
+            .palouse_frost_fx
+            .and_then(|(p, r, left)| (left > dt).then_some((p, r, left - dt)));
+        if self.palouse_frost_level > 0 && self.palouse_frost_cd <= 0.0 {
+            let i = self.palouse_frost_level as usize - 1;
+            let radius = [105.0, 125.0, 145.0][i];
+            if enemies.overlaps_circle(origin, radius) {
+                enemies.palouse_slow_area(
+                    origin,
+                    radius,
+                    [0.65, 0.50, 0.40][i],
+                    [1.5, 2.0, 2.5][i],
+                );
+                defeated += enemies.damage_area(
+                    origin,
+                    radius,
+                    (2 + self.palouse_frost_level as u16).saturating_add(self.damage_bonus),
+                );
+                self.palouse_frost_fx = Some((origin, radius, 0.45));
+                self.palouse_frost_cd = [3.4, 3.0, 2.6][i] * self.interval_scale;
+            }
+        }
         for cooldown in &mut self.cooldown {
             *cooldown = (*cooldown - dt).max(0.0);
         }
@@ -150,7 +199,11 @@ impl Arsenal {
             }
         }
         if self.ready(1) && enemies.overlaps_circle(origin, 90.0) {
-            defeated += enemies.damage_area(origin, 90.0, 2u16.saturating_add(self.damage_bonus));
+            defeated += enemies.damage_area(
+                origin,
+                90.0,
+                6u16.saturating_add(self.damage_bonus.saturating_mul(2)),
+            );
             self.scythe = Some((origin, Self::SCYTHE_FX_TIME));
             self.cooldown[1] = self.interval(1);
         }
@@ -358,5 +411,432 @@ mod tests {
             arsenal.upgrade_attack_speed();
         }
         assert!(arsenal.interval(0) >= 0.05);
+    }
+}
+
+#[cfg(test)]
+mod palouse_frost_tests {
+    use super::*;
+    #[test]
+    fn frost_has_three_levels() {
+        let mut a = Arsenal::default();
+        for _ in 0..3 {
+            assert!(a.palouse_upgrade_frost());
+        }
+        assert!(!a.palouse_upgrade_frost());
+        assert_eq!(a.palouse_frost_level(), 3);
+    }
+}
+
+// PALOUSE_LOADOUT_V017: twelve selectable weapons, independent cooldowns.
+#[derive(Clone, Copy, Debug)]
+pub struct PalouseAbilitySpec {
+    pub name: &'static str,
+    pub key: &'static str,
+    pub detail: &'static str,
+    pub range: f32,
+    pub radius: f32,
+    pub cooldown: f32,
+    pub damage: u16,
+}
+pub const PALOUSE_ABILITIES: [PalouseAbilitySpec; 12] = [
+    PalouseAbilitySpec {
+        name: "Seed Mortar",
+        key: "4",
+        detail: "Explosive seed shell",
+        range: 530.,
+        radius: 100.,
+        cooldown: 3.6,
+        damage: 15,
+    },
+    PalouseAbilitySpec {
+        name: "Storm Coil",
+        key: "5",
+        detail: "Electrical area burst",
+        range: 460.,
+        radius: 108.,
+        cooldown: 3.3,
+        damage: 13,
+    },
+    PalouseAbilitySpec {
+        name: "Hawk Bow",
+        key: "6",
+        detail: "Exploding arrow volley",
+        range: 620.,
+        radius: 85.,
+        cooldown: 2.7,
+        damage: 11,
+    },
+    PalouseAbilitySpec {
+        name: "Twin Comets",
+        key: "7",
+        detail: "Twin impact clusters",
+        range: 550.,
+        radius: 100.,
+        cooldown: 4.2,
+        damage: 13,
+    },
+    PalouseAbilitySpec {
+        name: "Skyburst",
+        key: "8",
+        detail: "Rain of sparks",
+        range: 610.,
+        radius: 125.,
+        cooldown: 4.8,
+        damage: 19,
+    },
+    PalouseAbilitySpec {
+        name: "Pitchfork",
+        key: "9",
+        detail: "Thrown spear shockwave",
+        range: 490.,
+        radius: 90.,
+        cooldown: 2.9,
+        damage: 13,
+    },
+    PalouseAbilitySpec {
+        name: "Goo Bomb",
+        key: "0",
+        detail: "Sticky slowing puddle",
+        range: 470.,
+        radius: 150.,
+        cooldown: 5.8,
+        damage: 9,
+    },
+    PalouseAbilitySpec {
+        name: "Wire Trap",
+        key: "Q",
+        detail: "Electric stun trap",
+        range: 380.,
+        radius: 125.,
+        cooldown: 10.0,
+        damage: 12,
+    },
+    PalouseAbilitySpec {
+        name: "Scythe",
+        key: "E",
+        detail: "Wide sweeping strike",
+        range: 155.,
+        radius: 155.,
+        cooldown: 1.15,
+        damage: 8,
+    },
+    PalouseAbilitySpec {
+        name: "Haymaker",
+        key: "Z",
+        detail: "Heavy ground smash",
+        range: 170.,
+        radius: 170.,
+        cooldown: 1.9,
+        damage: 15,
+    },
+    PalouseAbilitySpec {
+        name: "Frost Bell",
+        key: "X",
+        detail: "Moving frost aura",
+        range: 220.,
+        radius: 220.,
+        cooldown: 4.6,
+        damage: 5,
+    },
+    PalouseAbilitySpec {
+        name: "Cougar Claws",
+        key: "C",
+        detail: "Rapid close-range swipe",
+        range: 140.,
+        radius: 140.,
+        cooldown: 0.95,
+        damage: 6,
+    },
+];
+#[derive(Debug, Clone, Copy)]
+pub struct PalouseAbilityFx {
+    pub id: usize,
+    pub from: Vec2,
+    pub center: Vec2,
+    pub radius: f32,
+    pub age: f32,
+    pub life: f32,
+    pub phase: u8,
+    pub level: u8,
+    pub damage: u16,
+}
+impl PalouseAbilityFx {
+    pub fn progress(&self) -> f32 {
+        (self.age / self.life.max(0.001)).clamp(0., 1.)
+    }
+    pub fn position(&self) -> Vec2 {
+        if self.phase != 0 {
+            return self.center;
+        }
+        let t = self.progress();
+        self.from.lerp(self.center, 1. - (1. - t) * (1. - t))
+    }
+}
+#[derive(Debug, Default)]
+pub struct PalouseLoadout {
+    levels: [u8; 12],
+    cooldown: [f32; 12],
+    effects: Vec<PalouseAbilityFx>,
+}
+impl PalouseLoadout {
+    pub fn count(&self) -> usize {
+        self.levels.iter().filter(|&&n| n > 0).count()
+    }
+    pub fn level(&self, id: usize) -> u8 {
+        self.levels.get(id).copied().unwrap_or(0)
+    }
+    pub fn ready_in(&self, id: usize) -> f32 {
+        self.cooldown.get(id).copied().unwrap_or(0.)
+    }
+    pub fn can_buy(&self, id: usize) -> bool {
+        id < 12 && self.level(id) < 3 && (self.level(id) > 0 || self.count() < 3)
+    }
+    pub(super) fn buy(&mut self, id: usize) -> bool {
+        if !self.can_buy(id) {
+            return false;
+        }
+        self.levels[id] += 1;
+        true
+    }
+    pub fn effects(&self) -> &[PalouseAbilityFx] {
+        &self.effects
+    }
+    pub fn summary(&self) -> String {
+        let mut s = String::from("Slingshot");
+        for (i, w) in PALOUSE_ABILITIES.iter().enumerate() {
+            if self.level(i) > 0 {
+                s.push_str(&format!(" / {} L{}", w.name, self.level(i)));
+            }
+        }
+        s
+    }
+    fn target(
+        enemies: &EnemyField,
+        origin: Vec2,
+        range: f32,
+        radius: f32,
+        scenery: &[super::environment::Scenery],
+    ) -> Option<Vec2> {
+        // Prefer clusters, but give priority to bosses and nearby threats. Reject targets behind cover.
+        let active = enemies.active();
+        active
+            .iter()
+            .filter_map(|e| {
+                let p = e.position();
+                let d = p.distance(origin);
+                if d > range || super::collision::blocked_segment(origin, p, 2., scenery) {
+                    return None;
+                }
+                let crowd = active
+                    .iter()
+                    .filter(|other| other.position().distance_squared(p) <= radius * radius)
+                    .count() as f32;
+                let score = crowd.min(10.) * 1.7
+                    + if e.kind().is_boss() { 12. } else { 0. }
+                    + (1. - d / range) * 3.;
+                Some((p, score))
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(p, _)| p)
+    }
+    fn impact(
+        fx: &mut PalouseAbilityFx,
+        enemies: &mut EnemyField,
+        scenery: &[super::environment::Scenery],
+    ) -> u32 {
+        fx.age = 0.;
+        fx.phase = 2;
+        fx.life = 0.65;
+        if fx.id == 6 {
+            fx.phase = 3;
+            fx.life = 2.2;
+        }
+        if fx.id == 7 {
+            fx.phase = 1;
+            fx.life = 6.;
+            return 0;
+        }
+        if fx.id == 10 {
+            fx.phase = 3;
+            fx.life = 1.8;
+        }
+        let slow = if fx.id == 6 {
+            0.53 - 0.06 * (fx.level - 1) as f32
+        } else if fx.id == 10 {
+            0.63 - 0.11 * (fx.level - 1) as f32
+        } else {
+            1.
+        };
+        let dur = if fx.id == 6 || fx.id == 10 {
+            1.4 + 0.25 * (fx.level - 1) as f32
+        } else {
+            0.
+        };
+        let mut kills = enemies.palouse_ability_area(
+            fx.center,
+            fx.radius,
+            fx.damage,
+            slow,
+            dur,
+            0.,
+            fx.id == 6,
+            scenery,
+        );
+        if fx.id == 3 {
+            // Two distinct nearby impact clusters, lower damage per secondary blast.
+            let d = (fx.center - fx.from).normalize_or_zero();
+            let side = macroquad::prelude::vec2(-d.y, d.x);
+            kills += enemies.palouse_ability_area(
+                fx.center + side * fx.radius * 0.85,
+                fx.radius * 0.7,
+                fx.damage / 2,
+                1.,
+                0.,
+                0.,
+                false,
+                scenery,
+            );
+        }
+        kills
+    }
+    pub(super) fn tick(
+        &mut self,
+        dt: f32,
+        origin: Vec2,
+        enemies: &mut EnemyField,
+        damage_bonus: u8,
+        scenery: &[super::environment::Scenery],
+    ) -> u32 {
+        let dt = dt.max(0.);
+        let mut kills = 0;
+        for c in &mut self.cooldown {
+            *c = (*c - dt).max(0.);
+        }
+        for fx in &mut self.effects {
+            let before = fx.position();
+            fx.age += dt;
+            if fx.phase == 0 {
+                let after = fx.position();
+                if super::collision::blocked_segment(before, after, 2., scenery) {
+                    fx.center = before;
+                    fx.age = fx.life;
+                }
+                if fx.age >= fx.life {
+                    kills += Self::impact(fx, enemies, scenery);
+                }
+            } else if fx.phase == 1
+                && fx.age < fx.life
+                && enemies.overlaps_circle(fx.center, fx.radius)
+            {
+                fx.phase = 4;
+                fx.age = 0.;
+                fx.life = 1.6 + 0.2 * (fx.level - 1) as f32;
+                kills += enemies.palouse_ability_area(
+                    fx.center, fx.radius, fx.damage, 1., 0., fx.life, false, scenery,
+                );
+            } else if fx.phase == 3 && fx.age < fx.life {
+                if fx.id == 10 {
+                    fx.center = origin;
+                }
+                let slow = if fx.id == 6 {
+                    0.53 - 0.06 * (fx.level - 1) as f32
+                } else {
+                    0.63 - 0.11 * (fx.level - 1) as f32
+                };
+                // A lingering field reapplies a brief slow, not repeated damage.
+                enemies.palouse_ability_area(
+                    fx.center,
+                    fx.radius,
+                    0,
+                    slow,
+                    0.28,
+                    0.,
+                    fx.id == 6,
+                    scenery,
+                );
+            }
+        }
+        self.effects.retain(|fx| fx.age < fx.life);
+        for (id, w) in PALOUSE_ABILITIES.iter().enumerate() {
+            let level = self.levels[id];
+            if level == 0 || self.cooldown[id] > 0. {
+                continue;
+            }
+            let radius = w.radius * (1. + 0.12 * (level - 1) as f32);
+            let target = if id < 8 {
+                Self::target(enemies, origin, w.range, radius, scenery)
+            } else if enemies.overlaps_circle(origin, radius) {
+                Some(origin)
+            } else {
+                None
+            };
+            if let Some(center) = target {
+                let damage = w
+                    .damage
+                    .saturating_add((level as u16 - 1) * 3)
+                    .saturating_add(damage_bonus as u16);
+                let mut fx = PalouseAbilityFx {
+                    id,
+                    from: origin,
+                    center,
+                    radius,
+                    age: 0.,
+                    life: (origin.distance(center) / 640.).clamp(0.35, 1.05),
+                    phase: 0,
+                    level,
+                    damage,
+                };
+                if id >= 8 {
+                    kills += Self::impact(&mut fx, enemies, scenery);
+                }
+                self.effects.push(fx);
+                self.cooldown[id] = w.cooldown; // independent of base attack speed
+            }
+        }
+        kills
+    }
+}
+#[cfg(test)]
+mod palouse_loadout_v017_tests {
+    use super::*;
+    #[test]
+    fn exact_catalog_and_three_slots() {
+        let mut a = PalouseLoadout::default();
+        assert_eq!(PALOUSE_ABILITIES.len(), 12);
+        for i in [0, 6, 10] {
+            assert!(a.buy(i));
+        }
+        assert_eq!(a.count(), 3);
+        assert!(!a.buy(3));
+        assert!(a.buy(10));
+        assert!(a.buy(10));
+        assert!(!a.buy(10));
+        assert_eq!(a.count(), 3);
+        assert!(PALOUSE_ABILITIES[..8].iter().all(|w| w.range >= 380.));
+        assert!(PALOUSE_ABILITIES[8..].iter().all(|w| w.range <= 220.));
+        assert!(PALOUSE_ABILITIES[7].cooldown > PALOUSE_ABILITIES[6].cooldown);
+    }
+    #[test]
+    fn flight_starts_fast_and_finishes_slow() {
+        let mut f = PalouseAbilityFx {
+            id: 0,
+            from: Vec2::ZERO,
+            center: Vec2::X * 100.,
+            radius: 20.,
+            age: 0.25,
+            life: 1.,
+            phase: 0,
+            level: 1,
+            damage: 1,
+        };
+        let a = f.position().x;
+        f.age = 0.5;
+        let b = f.position().x;
+        f.age = 0.75;
+        let c = f.position().x;
+        assert!(b - a > c - b);
+        f.age = 1.;
+        assert!((f.position().x - 100.).abs() < 0.001);
     }
 }

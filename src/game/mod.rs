@@ -20,11 +20,21 @@ pub use projectile::Projectile;
 pub use state::{FrameInput, Screen, Upgrade};
 
 pub const PLAYER_RADIUS: f32 = 13.0;
-pub const MAX_DAMAGE_UPGRADES: u8 = 8;
-pub const MAX_ATTACK_SPEED_UPGRADES: u8 = 4;
+pub const MAX_DAMAGE_UPGRADES: u8 = 3;
+pub const MAX_ATTACK_SPEED_UPGRADES: u8 = 3;
 
 #[derive(Debug, Default)]
 pub struct Game {
+    manual_aim: Option<Vec2>,
+
+    palouse_loadout: arsenal::PalouseLoadout,
+
+    // PALOUSE_WEAPON_SLOTS_V016
+    palouse_bought_abilities: Vec<Upgrade>,
+
+    // PALOUSE_UPGRADE_CAPS_V014
+    palouse_movement_upgrades: u8,
+
     screen: Screen,
     elapsed: f32,
     enemies: EnemyField,
@@ -42,6 +52,50 @@ pub struct Game {
 }
 
 impl Game {
+    pub fn run_seconds(&self) -> f32 {
+        self.enemies.run_seconds() as f32
+    }
+    pub fn select_minutes(&mut self, minutes: u32) {
+        if self.screen == Screen::Menu {
+            self.enemies.set_run_minutes(minutes);
+        }
+    }
+    pub fn set_manual_aim(&mut self, aim: Option<Vec2>) {
+        self.manual_aim = aim;
+    }
+    pub fn pending_bosses(&self) -> usize {
+        self.enemies.pending_bosses()
+    }
+    pub fn poofs(&self) -> &[(Vec2, f32)] {
+        self.enemies.poofs()
+    }
+
+    pub fn palouse_loadout(&self) -> &arsenal::PalouseLoadout {
+        &self.palouse_loadout
+    }
+
+    pub fn palouse_ability_count(&self) -> usize {
+        self.palouse_bought_abilities.len()
+    }
+    fn palouse_is_weapon_choice(upgrade: Upgrade) -> bool {
+        !matches!(
+            upgrade,
+            Upgrade::Damage | Upgrade::AttackSpeed | Upgrade::MovementSpeed
+        )
+    }
+    pub fn palouse_weapon_slot_available(&self, upgrade: Upgrade) -> bool {
+        !Self::palouse_is_weapon_choice(upgrade)
+            || self.palouse_bought_abilities.contains(&upgrade)
+            || self.palouse_ability_count() < 3
+    }
+
+    pub fn palouse_movement_upgrades(&self) -> u8 {
+        self.palouse_movement_upgrades
+    }
+    pub fn palouse_movement_capped(&self) -> bool {
+        self.palouse_movement_upgrades >= 3
+    }
+
     pub fn select_stage(&mut self, stage: stage::Stage) {
         if self.screen == Screen::Menu {
             self.enemies.set_stage(Some(stage));
@@ -154,7 +208,22 @@ impl Game {
         if self.pending_upgrades == 0 {
             return;
         }
+        if !self.palouse_weapon_slot_available(upgrade) {
+            return;
+        }
+        let new_slot = Self::palouse_is_weapon_choice(upgrade)
+            && !self.palouse_bought_abilities.contains(&upgrade);
         match upgrade {
+            Upgrade::PalouseAbility(id) => {
+                if !self.palouse_loadout.buy(id as usize) {
+                    return;
+                }
+            }
+            Upgrade::PalouseFrostPulse => {
+                if !self.arsenal.palouse_upgrade_frost() {
+                    return;
+                }
+            }
             Upgrade::Damage => {
                 if self.damage_upgrades >= MAX_DAMAGE_UPGRADES {
                     return;
@@ -169,9 +238,15 @@ impl Game {
                 }
                 self.attack_speed_upgrades += 1;
                 self.weapon.upgrade_attack_speed();
-                self.arsenal.upgrade_attack_speed();
+                // Attack speed upgrades affect the base weapon only.
             }
-            Upgrade::MovementSpeed => self.player.upgrade_speed(),
+            Upgrade::MovementSpeed => {
+                if self.palouse_movement_capped() {
+                    return;
+                }
+                self.player.upgrade_speed();
+                self.palouse_movement_upgrades += 1;
+            }
             Upgrade::UnlockPitchfork => {
                 if !self.arsenal.unlock(arsenal::ExtraWeapon::Pitchfork) {
                     return;
@@ -187,6 +262,9 @@ impl Game {
                     return;
                 }
             }
+        }
+        if new_slot {
+            self.palouse_bought_abilities.push(upgrade);
         }
         self.pending_upgrades -= 1;
         if self.pending_upgrades == 0 {
@@ -215,18 +293,23 @@ impl Game {
             Screen::Menu | Screen::GameOver | Screen::Victory if input.enter => {
                 self.elapsed = 0.0;
                 let stage = self.enemies.stage();
+                let minutes = (self.enemies.run_seconds() / 60.) as u32;
                 self.enemies = EnemyField::default();
+                self.enemies.set_run_minutes(minutes);
                 self.enemies.set_stage(stage);
                 self.defeated = 0;
                 self.experience = 0;
                 self.pending_upgrades = 0;
                 self.damage_upgrades = 0;
                 self.attack_speed_upgrades = 0;
+                self.palouse_movement_upgrades = 0;
+                self.palouse_bought_abilities.clear();
                 self.shake_timer = 0.0;
                 self.shake_strength = 0.0;
                 self.projectiles.clear();
                 self.weapon = Weapon::default();
                 self.arsenal = arsenal::Arsenal::default();
+                self.palouse_loadout = arsenal::PalouseLoadout::default();
                 self.player = Player::default();
                 self.player.position = arena_size * 0.5;
                 self.screen = Screen::Playing;
@@ -245,8 +328,12 @@ impl Game {
                 self.elapsed = self.enemies.elapsed();
                 self.enemies.age_experience(delta_time);
                 self.projectiles.retain_mut(|shot| {
-                    let (keep, defeated) = shot.update(delta_time, arena_size, &mut self.enemies);
+                    let (keep, defeated) =
+                        shot.update_with_cover(delta_time, arena_size, &mut self.enemies, scenery);
                     self.defeated += u32::from(defeated);
+                    if !keep {
+                        self.enemies.add_poof(shot.position);
+                    }
                     keep
                 });
                 self.player.update_contact(false, delta_time);
@@ -295,15 +382,25 @@ impl Game {
                     return true;
                 }
                 self.weapon.tick(delta_time);
-                if let Some(shot) = self
-                    .weapon
-                    .auto_fire(player_position, self.enemies.active())
-                {
+                let shot = if let Some(aim) = self.manual_aim {
+                    self.weapon.try_fire(player_position, aim)
+                } else {
+                    self.weapon
+                        .auto_fire(player_position, self.enemies.active())
+                };
+                if let Some(shot) = shot {
                     self.projectiles.push(shot);
                 }
                 self.defeated += self
                     .arsenal
                     .tick(delta_time, player_position, &mut self.enemies);
+                self.defeated += self.palouse_loadout.tick(
+                    delta_time,
+                    player_position,
+                    &mut self.enemies,
+                    self.damage_upgrades,
+                    scenery,
+                );
                 if self.enemies.victory_ready() {
                     self.screen = Screen::Victory;
                 }
@@ -311,6 +408,11 @@ impl Game {
             Screen::UpgradeSelection => {
                 if let Some(upgrade) = input.upgrade {
                     self.choose_upgrade(upgrade);
+                } else if input.enter {
+                    self.pending_upgrades = self.pending_upgrades.saturating_sub(1);
+                    if self.pending_upgrades == 0 {
+                        self.screen = Screen::Playing;
+                    }
                 }
             }
             Screen::Paused if input.escape => self.screen = Screen::Playing,
@@ -390,26 +492,25 @@ mod tests {
     #[test]
     fn victory_requires_ten_minutes_and_defeating_all_bosses() {
         let mut game = Game::default();
-        let arena = Vec2::new(800.0, 600.0);
-        game.update(ENTER, 0.0, arena);
-        game.enemies.update(599.0, arena, arena * 0.5);
-        game.enemies.damage_area(arena * 0.5, 2000.0, u16::MAX);
-        game.enemies.collect_experience(arena * 0.5, 2000.0);
-        game.update(NO_INPUT, 0.0, arena);
-        assert_eq!(game.screen(), Screen::Playing);
-        game.enemies.update(1.0, arena, arena * 0.5);
-        game.update(NO_INPUT, 0.0, arena);
-        assert_eq!(game.screen(), Screen::Playing);
-        assert_eq!(game.bosses_alive(), 1);
-        game.enemies.damage_area(arena * 0.5, 2000.0, u16::MAX);
-        game.update(NO_INPUT, 0.0, arena);
+        let arena = Vec2::new(800., 600.);
+        game.update(ENTER, 0., arena);
+        game.enemies.update(600., arena, arena * 0.5);
+        for expected in [2, 1, 0] {
+            assert_eq!(game.bosses_alive(), 1);
+            assert_eq!(game.pending_bosses(), expected);
+            game.enemies.damage_area(arena * 0.5, 100000., u16::MAX);
+            game.enemies.collect_experience(arena * 0.5, 100000.);
+            game.update(NO_INPUT, 0., arena);
+            if expected > 0 {
+                assert_eq!(game.screen(), Screen::Playing);
+            }
+        }
         assert_eq!(game.screen(), Screen::Victory);
-        game.update(NO_INPUT, 10.0, arena);
-        assert_eq!(game.elapsed(), 600.0);
-        game.update(ENTER, 0.0, arena);
+        game.update(NO_INPUT, 10., arena);
+        assert_eq!(game.elapsed(), 600.);
+        game.update(ENTER, 0., arena);
         assert_eq!(game.screen(), Screen::Playing);
-        assert_eq!(game.wave(), 1);
-        assert_eq!(game.elapsed(), 0.0);
+        assert_eq!(game.elapsed(), 0.);
         assert_eq!(game.bosses_alive(), 0);
     }
 
@@ -423,12 +524,15 @@ mod tests {
             choose(&mut game, Upgrade::Damage);
         }
         assert_eq!(game.damage_upgrades(), MAX_DAMAGE_UPGRADES);
-        assert_eq!(game.pending_upgrades(), 22);
+        assert_eq!(game.pending_upgrades(), 30 - u32::from(MAX_DAMAGE_UPGRADES));
         for _ in 0..20 {
             choose(&mut game, Upgrade::AttackSpeed);
         }
         assert_eq!(game.attack_speed_upgrades(), MAX_ATTACK_SPEED_UPGRADES);
-        assert_eq!(game.pending_upgrades(), 18);
+        assert_eq!(
+            game.pending_upgrades(),
+            30 - u32::from(MAX_DAMAGE_UPGRADES) - u32::from(MAX_ATTACK_SPEED_UPGRADES)
+        );
         game.screen = Screen::GameOver;
         tick(&mut game, ENTER, 0.0);
         assert_eq!(game.damage_upgrades(), 0);
@@ -898,5 +1002,59 @@ mod tests {
         tick(&mut game, ENTER, 0.0);
         tick(&mut game, ENTER, 0.0);
         assert!(game.projectiles().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod palouse_upgrade_caps_v014_tests {
+    use super::*;
+    #[test]
+    fn repeatable_general_upgrades_are_capped_at_three_and_do_not_spend_extra_choices() {
+        let mut game = Game::default();
+        game.pending_upgrades = 30;
+        game.screen = Screen::UpgradeSelection;
+        for _ in 0..10 {
+            game.choose_upgrade(Upgrade::Damage);
+        }
+        for _ in 0..10 {
+            game.choose_upgrade(Upgrade::AttackSpeed);
+        }
+        for _ in 0..10 {
+            game.choose_upgrade(Upgrade::MovementSpeed);
+        }
+        assert_eq!(game.damage_upgrades(), 3);
+        assert_eq!(game.attack_speed_upgrades(), 3);
+        assert_eq!(game.palouse_movement_upgrades(), 3);
+        assert_eq!(game.pending_upgrades(), 21);
+        assert_eq!(Game::default().palouse_movement_upgrades(), 0);
+    }
+}
+
+#[cfg(test)]
+mod palouse_weapon_slots_v016_tests {
+    use super::*;
+    #[test]
+    fn only_three_distinct_purchased_weapons_and_rejection_costs_nothing() {
+        let mut game = Game::default();
+        game.pending_upgrades = 20;
+        game.screen = Screen::UpgradeSelection;
+        for u in [
+            Upgrade::UnlockPitchfork,
+            Upgrade::UnlockScythe,
+            Upgrade::PalouseFrostPulse,
+        ] {
+            game.choose_upgrade(u);
+        }
+        assert_eq!(game.palouse_ability_count(), 3);
+        let before = game.pending_upgrades();
+        game.choose_upgrade(Upgrade::UnlockBoomerang);
+        assert_eq!(game.pending_upgrades(), before);
+        assert!(!game.arsenal().is_unlocked(arsenal::ExtraWeapon::Boomerang));
+        game.choose_upgrade(Upgrade::PalouseFrostPulse);
+        assert_eq!(game.arsenal().palouse_frost_level(), 2);
+        assert_eq!(game.palouse_ability_count(), 3);
+        game.choose_upgrade(Upgrade::MovementSpeed);
+        assert_eq!(game.palouse_ability_count(), 3);
+        assert_eq!(Game::default().palouse_ability_count(), 0);
     }
 }

@@ -13,6 +13,10 @@ pub enum Screen {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Upgrade {
+    PalouseAbility(u8),
+
+    PalouseFrostPulse,
+
     Damage,
     AttackSpeed,
     MovementSpeed,

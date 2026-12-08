@@ -65,6 +65,44 @@ impl Stage {
     }
     pub fn spawn_near(self, player: Vec2, arena: Vec2, n: usize, radius: f32) -> Option<Vec2> {
         let obstacles = self.obstacles();
+        // PALOUSE_RANDOM_SPAWNS_V016: mix local-ring and map-wide samples.
+        let margin = Vec2::splat(radius + 10.0);
+        if arena.x > 2.0 * margin.x && arena.y > 2.0 * margin.y {
+            for _attempt in 0..64 {
+                let p = if macroquad::rand::gen_range(0, 4) != 0 {
+                    let a = macroquad::rand::gen_range(0.0f32, std::f32::consts::TAU);
+                    let d = macroquad::rand::gen_range(440.0f32, 1050.0f32);
+                    player + vec2(a.cos(), a.sin()) * d
+                } else {
+                    vec2(
+                        macroquad::rand::gen_range(margin.x, arena.x - margin.x),
+                        macroquad::rand::gen_range(margin.y, arena.y - margin.y),
+                    )
+                };
+                if p.x < margin.x
+                    || p.y < margin.y
+                    || p.x > arena.x - margin.x
+                    || p.y > arena.y - margin.y
+                    || p.distance(player) < 390.0
+                {
+                    continue;
+                }
+                if obstacles.iter().all(|o| {
+                    let r = o.bounds;
+                    !contains(
+                        Rect::new(
+                            r.x - radius - 6.0,
+                            r.y - radius - 6.0,
+                            r.w + 2.0 * radius + 12.0,
+                            r.h + 2.0 * radius + 12.0,
+                        ),
+                        p,
+                    )
+                }) {
+                    return Some(p);
+                }
+            }
+        }
         for attempt in 0..24 {
             let a = (n as f32 * 2.399963 + attempt as f32 * 0.71) % std::f32::consts::TAU;
             let dist = 520.0 + (attempt % 3) as f32 * 80.0;
@@ -192,6 +230,18 @@ const FIELDS: &[Landmark] = &[
     mark("", Style::Rock, 1980.0, 440.0, 46.0, 33.0),
     mark("", Style::Rock, 2790.0, 2040.0, 75.0, 48.0),
     mark("", Style::Rock, 1060.0, 2060.0, 45.0, 34.0),
+    // PALOUSE_BUILDINGS_V016
+    mark("Machine shed", Style::Barn, 275.0, 400.0, 200.0, 130.0),
+    mark("Grain storage", Style::Silo, 2760.0, 710.0, 65.0, 90.0),
+    mark(
+        "Farm equipment barn",
+        Style::Barn,
+        2660.0,
+        1900.0,
+        205.0,
+        110.0,
+    ),
+    mark("Farmstead", Style::Farmhouse, 1250.0, 1750.0, 170.0, 120.0),
 ];
 const CAMPUS: &[Landmark] = &[
     mark(
@@ -270,6 +320,55 @@ const CAMPUS: &[Landmark] = &[
     mark("", Style::Tree, 1940.0, 1360.0, 55.0, 55.0),
     mark("", Style::Tree, 2650.0, 1330.0, 55.0, 55.0),
     mark("", Style::Tree, 820.0, 1850.0, 60.0, 55.0),
+    // PALOUSE_BUILDINGS_V016
+    mark("Thompson Hall", Style::Thompson, 90.0, 360.0, 260.0, 155.0),
+    mark("Murrow East", Style::Academic, 85.0, 1430.0, 220.0, 190.0),
+    mark(
+        "Wilson-Short Hall",
+        Style::Academic,
+        485.0,
+        1480.0,
+        260.0,
+        175.0,
+    ),
+    mark("Avery Hall", Style::Academic, 400.0, 1790.0, 285.0, 210.0),
+    mark(
+        "Carpenter Hall",
+        Style::Academic,
+        1020.0,
+        1870.0,
+        270.0,
+        220.0,
+    ),
+    mark("Sloan Hall", Style::Academic, 1070.0, 2150.0, 265.0, 175.0),
+    mark("Dana Hall", Style::Academic, 1530.0, 1850.0, 300.0, 230.0),
+    mark(
+        "Owen Science Library",
+        Style::Library,
+        1510.0,
+        70.0,
+        300.0,
+        145.0,
+    ),
+    mark(
+        "Lighty Student Services",
+        Style::Glass,
+        2580.0,
+        95.0,
+        260.0,
+        245.0,
+    ),
+    mark("The Spark", Style::Glass, 2135.0, 2200.0, 270.0, 145.0),
+    mark("Stevens Hall", Style::Academic, 90.0, 1900.0, 210.0, 235.0),
+    mark("Honors Hall", Style::Academic, 550.0, 65.0, 300.0, 175.0),
+    mark(
+        "Elmina White Honors Hall Annex",
+        Style::Academic,
+        930.0,
+        75.0,
+        280.0,
+        160.0,
+    ),
 ];
 const CAMPUS_PAVEMENT: &[Rect] = &[
     rect(0.0, 1160.0, 3200.0, 160.0),
@@ -370,6 +469,55 @@ const DOWNTOWN: &[Landmark] = &[
     mark("", Style::Tree, 1060.0, 620.0, 60.0, 55.0),
     mark("", Style::Tree, 2220.0, 620.0, 55.0, 50.0),
     mark("", Style::Tree, 2570.0, 1550.0, 55.0, 50.0),
+    // PALOUSE_BUILDINGS_V016
+    mark(
+        "Neill Public Library",
+        Style::Library,
+        150.0,
+        80.0,
+        300.0,
+        235.0,
+    ),
+    mark(
+        "Pullman Chamber / Visitor Information",
+        Style::Shop,
+        570.0,
+        90.0,
+        300.0,
+        210.0,
+    ),
+    mark(
+        "Railroad Square storefronts",
+        Style::Shop,
+        980.0,
+        100.0,
+        300.0,
+        205.0,
+    ),
+    mark(
+        "Historic Grand Avenue block",
+        Style::Shop,
+        1810.0,
+        90.0,
+        290.0,
+        220.0,
+    ),
+    mark(
+        "Downtown brick shops",
+        Style::Shop,
+        2160.0,
+        90.0,
+        280.0,
+        220.0,
+    ),
+    mark(
+        "Main Street corner shops",
+        Style::Shop,
+        2750.0,
+        775.0,
+        275.0,
+        245.0,
+    ),
 ];
 const DOWNTOWN_PAVEMENT: &[Rect] = &[
     rect(0.0, 1080.0, 3200.0, 230.0),
@@ -464,6 +612,37 @@ fn palouse_ten_minute_schedule_regression() {
         }
         for minute in [5, 9, 15] {
             assert!(stage.boss(minute).is_none());
+        }
+    }
+}
+
+#[cfg(test)]
+mod palouse_random_spawn_v016_tests {
+    use super::*;
+    #[test]
+    fn random_spawn_samples_are_clear_and_varied() {
+        for stage in [Stage::Campus, Stage::Downtown, Stage::Fields] {
+            let player = vec2(1600.0, 1200.0);
+            let arena = vec2(3200.0, 2400.0);
+            let mut samples = Vec::new();
+            for n in 0..48 {
+                let p = stage
+                    .spawn_near(player, arena, n, 18.0)
+                    .expect("clear spawn");
+                assert!(p.distance(player) >= 389.9);
+                assert!(p.x >= 18.0 && p.y >= 18.0 && p.x <= 3182.0 && p.y <= 2382.0);
+                for o in stage.obstacles() {
+                    let r = o.bounds;
+                    assert!(!contains(
+                        Rect::new(r.x - 18.0, r.y - 18.0, r.w + 36.0, r.h + 36.0),
+                        p
+                    ));
+                }
+                samples.push((p.x.to_bits(), p.y.to_bits()));
+            }
+            samples.sort();
+            samples.dedup();
+            assert!(samples.len() >= 24);
         }
     }
 }

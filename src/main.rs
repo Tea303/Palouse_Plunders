@@ -12,7 +12,19 @@ async fn main() {
     game.select_stage(world.stage());
 
     loop {
+        let frame_start = std::time::Instant::now();
         if game.screen() == game::Screen::Menu {
+            if let Some(minutes) = if is_key_pressed(KeyCode::Key4) {
+                Some(5)
+            } else if is_key_pressed(KeyCode::Key5) {
+                Some(10)
+            } else if is_key_pressed(KeyCode::Key6) {
+                Some(15)
+            } else {
+                ui::menu_duration_click()
+            } {
+                game.select_minutes(minutes);
+            }
             use game::stage::Stage;
             let selected = if is_key_pressed(KeyCode::Key1) {
                 Some(Stage::Fields)
@@ -37,11 +49,29 @@ async fn main() {
             } else if is_key_pressed(KeyCode::Key3) {
                 Some(Upgrade::MovementSpeed)
             } else if is_key_pressed(KeyCode::Key4) {
-                Some(Upgrade::UnlockPitchfork)
+                Some(Upgrade::PalouseAbility(0))
             } else if is_key_pressed(KeyCode::Key5) {
-                Some(Upgrade::UnlockScythe)
+                Some(Upgrade::PalouseAbility(1))
             } else if is_key_pressed(KeyCode::Key6) {
-                Some(Upgrade::UnlockBoomerang)
+                Some(Upgrade::PalouseAbility(2))
+            } else if is_key_pressed(KeyCode::Key7) {
+                Some(Upgrade::PalouseAbility(3))
+            } else if is_key_pressed(KeyCode::Key8) {
+                Some(Upgrade::PalouseAbility(4))
+            } else if is_key_pressed(KeyCode::Key9) {
+                Some(Upgrade::PalouseAbility(5))
+            } else if is_key_pressed(KeyCode::Key0) {
+                Some(Upgrade::PalouseAbility(6))
+            } else if is_key_pressed(KeyCode::Q) {
+                Some(Upgrade::PalouseAbility(7))
+            } else if is_key_pressed(KeyCode::E) {
+                Some(Upgrade::PalouseAbility(8))
+            } else if is_key_pressed(KeyCode::Z) {
+                Some(Upgrade::PalouseAbility(9))
+            } else if is_key_pressed(KeyCode::X) {
+                Some(Upgrade::PalouseAbility(10))
+            } else if is_key_pressed(KeyCode::C) {
+                Some(Upgrade::PalouseAbility(11))
             } else {
                 None
             },
@@ -53,11 +83,30 @@ async fn main() {
                 axis(KeyCode::S, KeyCode::Down) - axis(KeyCode::W, KeyCode::Up),
             ),
         };
+        let aim =
+            if game.screen() == game::Screen::Playing && is_mouse_button_down(MouseButton::Left) {
+                let view = world.follow_rect(
+                    game.player_position(),
+                    vec2(screen_width(), screen_height()),
+                );
+                let mut camera = Camera2D::from_display_rect(view);
+                camera.zoom.y = camera.zoom.y.abs();
+                camera.target += game.shake_offset() + ui::palouse_landing_shake(&game);
+                let (x, y) = mouse_position();
+                Some(camera.screen_to_world(vec2(x, y)))
+            } else {
+                None
+            };
+        game.set_manual_aim(aim);
         if !game.update_with_scenery(input, get_frame_time(), world.size(), &scenery) {
             break;
         }
 
         ui::draw(&game, &world);
+        let cap = std::time::Duration::from_secs_f64(1.0 / 240.0);
+        if let Some(left) = cap.checked_sub(frame_start.elapsed()) {
+            std::thread::sleep(left);
+        }
         next_frame().await;
     }
 }
