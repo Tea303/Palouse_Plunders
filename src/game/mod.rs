@@ -320,21 +320,6 @@ impl Game {
                 if self.enemies.victory_ready() {
                     self.screen = Screen::Victory;
                 }
-                
-
-                let dmg_count_before = self.enemies.damage_numbers().len();
-                let defeated_before = self.defeated;
-                self.defeated += self
-                    .arsenal
-                    .tick(delta_time, player_position, &mut self.enemies);
-
-                let new_hits = self.enemies.damage_numbers().len() > dmg_count_before;
-                let new_kills = self.defeated > defeated_before;
-                if new_kills {
-                    self.pending_sfx.push(audio::Sfx::EnemyDeath);
-                } else if new_hits {
-                    self.pending_sfx.push(audio::Sfx::EnemyHit);
-                }
 
                 self.defeated += self
                     .arsenal

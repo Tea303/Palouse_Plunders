@@ -2,7 +2,7 @@ mod game;
 mod ui;
 
 use game::{
-    audio::{AudioManager, Sfx},
+    audio::AudioManager,
     map::WorldMap,
     FrameInput, Game, Upgrade,
 };
