@@ -35,6 +35,7 @@ pub struct Game {
     damage_upgrades: u8,
     attack_speed_upgrades: u8,
     shake_timer: f32,
+    damage_flash_timer: f32,
     shake_strength: f32,
     projectiles: Vec<Projectile>,
     weapon: Weapon,
@@ -82,7 +83,11 @@ impl Game {
         const ZOOM_STRENGTH: f32 = 0.22;
         1.0 + ZOOM_STRENGTH * (1.0 + self.player.speed_upgrades() as f32).ln()
     }
-    
+
+    pub fn damage_flash_alpha(&self) -> f32 {
+        (self.damage_flash_timer / 1.0).clamp(0.0, 1.0)
+    }
+
     pub fn elapsed(&self) -> f32 {
         self.elapsed
     }
@@ -247,7 +252,7 @@ impl Game {
                 self.pending_upgrades = 0;
                 self.damage_upgrades = 0;
                 self.attack_speed_upgrades = 0;
-                self.shake_timer = 0.0;
+                self.damage_flash_timer = 0.0;
                 self.shake_strength = 0.0;
                 self.projectiles.clear();
                 self.weapon = Weapon::default();
@@ -262,6 +267,7 @@ impl Game {
             Screen::Playing => {
                 let hp_before = self.player.health();
                 self.shake_timer = (self.shake_timer - delta_time.max(0.0)).max(0.0);
+                self.damage_flash_timer = (self.damage_flash_timer - delta_time.max(0.0)).max(0.0);
                 self.enemies.tick_damage_numbers(delta_time);
                 self.player.tick_dash(delta_time);     
                 if input.dash && self.player.trigger_dash(input.movement) {
@@ -305,6 +311,7 @@ impl Game {
                 let lost = hp_before.saturating_sub(self.player.health());
                 if lost > 0 {
                     self.shake_timer = 0.24;
+                    self.damage_flash_timer = 1.0;
                     self.shake_strength = (3.0 + f32::from(lost) * 0.22).min(8.0);
                     if self.player.health() == 0 {
                         self.pending_sfx.push(audio::Sfx::PlayerDeath);
@@ -345,13 +352,6 @@ impl Game {
                     self.screen = Screen::Victory;
                 }
 
-                self.defeated += self
-                    .arsenal
-                    .tick(delta_time, player_position, &mut self.enemies);
-                self.pending_sfx.extend(self.enemies.drain_sfx());
-                if self.enemies.victory_ready() {
-                    self.screen = Screen::Victory;
-                }
             }
             Screen::UpgradeSelection => {
                 if let Some(upgrade) = input.upgrade {

@@ -739,6 +739,7 @@ pub fn draw(game: &Game, world: &WorldMap) {
                 );
             }
             set_default_camera();
+            draw_damage_flash(game.damage_flash_alpha());
             let seconds = game.elapsed() as u32;
             let timer = format!(
                 "Survived: {:02}:{:02} / {:02}:00",
@@ -1804,6 +1805,39 @@ fn draw_dash_ring(center: Vec2, status: ([bool; 4], u8, Option<usize>, f32), is_
             let fill_end = a0 + (a1 - a0) * progress;
             draw_ring_arc(center, radius, a0, fill_end, 2.8, charging);
         }
+    }
+}
+
+fn draw_damage_flash(alpha: f32) {
+    if alpha <= 0.001 {
+        return;
+    }
+    // Slight curve so the hit punches immediately and fades smoothly over 1s.
+    let fade = alpha * alpha.sqrt();
+    let w = screen_width();
+    let h = screen_height();
+
+    // Subtle full-screen crimson wash
+    draw_rectangle(0.0, 0.0, w, h, Color::new(0.75, 0.04, 0.06, 0.22 * fade));
+
+    // Layered border vignette for a stronger blood-edge feel
+    let layers = 6;
+    let max_thickness = w.min(h) * 0.14;
+    for i in 0..layers {
+        let t = (i + 1) as f32 / layers as f32;
+        let thickness = max_thickness * t;
+        let layer_alpha = 0.075 * (1.0 - t * 0.65) * fade;
+        let color = Color::new(0.68, 0.02, 0.05, layer_alpha);
+        draw_rectangle(0.0, 0.0, w, thickness, color);
+        draw_rectangle(0.0, h - thickness, w, thickness, color);
+        draw_rectangle(0.0, thickness, thickness, (h - thickness * 2.0).max(0.0), color);
+        draw_rectangle(
+            w - thickness,
+            thickness,
+            thickness,
+            (h - thickness * 2.0).max(0.0),
+            color,
+        );
     }
 }
 
