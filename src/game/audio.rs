@@ -118,8 +118,7 @@ impl AudioManager {
         }
 
         if let Some(sound) = self.sfx.get(&resolved) {
-            
-            let boost = match sfx {
+            let boost = match resolved {
                 Sfx::PlayerHit => 1.6, // Adjust higher/lower to taste
                 _ => 1.0,
             };
