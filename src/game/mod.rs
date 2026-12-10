@@ -70,9 +70,9 @@ impl Game {
         Player::MAX_HEALTH
     }
 
-    pub fn dash_status(&self) -> (u8, u8, f32) {
-        self.player.dash_status()              
-    }                                     
+    pub fn dash_status(&self) -> ([bool; 4], u8, Option<usize>, f32) {
+        self.player.dash_status()
+    }                                    
 
     pub fn is_dashing(&self) -> bool {    
         self.player.is_dashing() 

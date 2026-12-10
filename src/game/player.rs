@@ -8,6 +8,8 @@ pub(super) struct Player {
     damage_cooldown: f32,
     slow_left: f32,
     max_dashes: u8,
+    dash_slots: [bool; 4],
+    charging_slot: Option<usize>,
     dashes_available: u8,
     dash_recharge_timer: f32,
     dash_timer: f32,
@@ -24,6 +26,8 @@ impl Default for Player {
             damage_cooldown: 0.0,
             slow_left: 0.0,
             max_dashes: 1,
+            dash_slots: [true, false, false, false],
+            charging_slot: None,
             dashes_available: 1,
             dash_recharge_timer: 0.0,
             dash_timer: 0.0,
@@ -52,50 +56,65 @@ impl Player {
         self.dash_timer > 0.0      
     }                                    
 
-    pub(super) fn dash_status(&self) -> (u8, u8, f32) { 
-        let progress = (self.dash_recharge_timer / Self::DASH_RECHARGE).clamp(0.0, 1.0); 
-        (self.dashes_available, self.max_dashes, progress) 
-    }                                                     
+    pub(super) fn dash_status(&self) -> ([bool; 4], u8, Option<usize>, f32) {
+        let progress = (self.dash_recharge_timer / Self::DASH_RECHARGE).clamp(0.0, 1.0);
+        (self.dash_slots, self.max_dashes, self.charging_slot, progress)
+    }
 
     pub(super) fn upgrade_dash(&mut self) -> bool {
-        if self.max_dashes >= Self::MAX_DASHES {   
-            return false;                           
-        }                                          
-        self.max_dashes += 1;                     
-        self.dashes_available += 1;                
-        true                                       
-    }                                             
+        if self.max_dashes >= Self::MAX_DASHES {
+            return false;
+        }
+        self.dash_slots[usize::from(self.max_dashes)] = true;
+        self.max_dashes += 1;
+        true
+    }
 
-    pub(super) fn trigger_dash(&mut self, movement: Vec2) -> bool { 
-        if self.dashes_available == 0 || self.is_dashing() {        
-            return false;                                          
-        }                                                        
-        self.dashes_available -= 1;                             
-        self.dash_timer = Self::DASH_DURATION;                   
-        let dir = movement.normalize_or_zero();                    
-        self.dash_direction = if dir.length_squared() > 0.0 {      
-            dir                                                  
-        } else {                                                  
-            self.last_direction                                   
-        };                                                         
-        true                                                       
-    }                                                             
+    pub(super) fn trigger_dash(&mut self, movement: Vec2) -> bool {
+        if self.is_dashing() {
+            return false;
+        }
+        let Some(slot) = (0..usize::from(self.max_dashes))
+            .rev()
+            .find(|&i| self.dash_slots[i])
+        else {
+            return false;
+        };
+        self.dash_slots[slot] = false;
+        if self.charging_slot.is_none() {
+            self.charging_slot = Some(slot);
+            self.dash_recharge_timer = 0.0;
+        }
+        self.dash_timer = Self::DASH_DURATION;
+        let dir = movement.normalize_or_zero();
+        self.dash_direction = if dir.length_squared() > 0.0 {
+            dir
+        } else {
+            self.last_direction
+        };
+        true
+    }
 
-    pub(super) fn tick_dash(&mut self, seconds: f32) {             
-        let dt = seconds.max(0.0);                                 
-        self.dash_timer = (self.dash_timer - dt).max(0.0);        
-        if self.dashes_available < self.max_dashes {               
-            self.dash_recharge_timer += dt;                         
-            while self.dash_recharge_timer >= Self::DASH_RECHARGE   
-                && self.dashes_available < self.max_dashes       
-            {                                                      
-                self.dash_recharge_timer -= Self::DASH_RECHARGE;    
-                self.dashes_available += 1;                        
-            }                                                       
-            if self.dashes_available == self.max_dashes {          
-                self.dash_recharge_timer = 0.0;                    
-            }                                                      
-        }                                                       
+    pub(super) fn tick_dash(&mut self, seconds: f32) {
+        let dt = seconds.max(0.0);
+        self.dash_timer = (self.dash_timer - dt).max(0.0);
+        if self.charging_slot.is_some() {
+            self.dash_recharge_timer += dt;
+            while self.dash_recharge_timer >= Self::DASH_RECHARGE {
+                let Some(slot) = self.charging_slot else {
+                    break;
+                };
+                self.dash_recharge_timer -= Self::DASH_RECHARGE;
+                self.dash_slots[slot] = true;
+                self.charging_slot = (0..usize::from(self.max_dashes))
+                    .rev()
+                    .find(|&i| !self.dash_slots[i]);
+                if self.charging_slot.is_none() {
+                    self.dash_recharge_timer = 0.0;
+                    break;
+                }
+            }
+        }
     }                                                          
 
     pub(super) fn update_contact(&mut self, touching_enemy: bool, seconds: f32) {

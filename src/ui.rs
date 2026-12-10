@@ -904,7 +904,7 @@ pub fn draw(game: &Game, world: &WorldMap) {
                     if owned { GRAY } else { WHITE },
                 );
             }
-            let (_, max_dashes, _) = game.dash_status();         
+            let (_, max_dashes, _, _) = game.dash_status();        
             let dash_maxed = max_dashes >= 4;                   
             let dash_text = if dash_maxed {                      
                 "7: Extra dash (MAX)".to_string()                
@@ -1779,8 +1779,8 @@ fn draw_ring_arc(center: Vec2, radius: f32, start: f32, end: f32, thickness: f32
     }
 }
 
-fn draw_dash_ring(center: Vec2, status: (u8, u8, f32), is_dashing: bool) {
-    let (available, max_dashes, progress) = status;
+fn draw_dash_ring(center: Vec2, status: ([bool; 4], u8, Option<usize>, f32), is_dashing: bool) {
+    let (slots, max_dashes, charging_slot, progress) = status;
     if max_dashes == 0 {
         return;
     }
@@ -1792,23 +1792,18 @@ fn draw_dash_ring(center: Vec2, status: (u8, u8, f32), is_dashing: bool) {
     let ready = if is_dashing {
         Color::new(1.0, 1.0, 1.0, 0.95)
     } else {
-        Color::new(1.0, 0.82, 0.22, 0.95) // Gold for ready stocks
+        Color::new(1.0, 0.82, 0.22, 0.95)
     };
-    let charging = Color::new(1.0, 0.58, 0.15, 0.65); // Amber-orange while recharging
-    let recharging = available < max_dashes;
-    for i in 0..max_dashes {
-        let a0 = offset + f32::from(i) * sector + gap * 0.5;
-        let a1 = offset + f32::from(i + 1) * sector - gap * 0.5;
+    let charging = Color::new(1.0, 0.58, 0.15, 0.65);
+    for i in 0..usize::from(max_dashes) {
+        let a0 = offset + i as f32 * sector + gap * 0.5;
+        let a1 = offset + (i + 1) as f32 * sector - gap * 0.5;
         draw_ring_arc(center, radius, a0, a1, 2.6, track);
-        if !recharging {
+        if slots[i] {
             draw_ring_arc(center, radius, a0, a1, 3.0, ready);
-        } else if i == 0 {
-            if progress > 0.0 {
-                let fill_end = a0 + (a1 - a0) * progress;
-                draw_ring_arc(center, radius, a0, fill_end, 2.8, charging);
-            }
-        } else if i <= available {
-            draw_ring_arc(center, radius, a0, a1, 3.0, ready);
+        } else if charging_slot == Some(i) && progress > 0.0 {
+            let fill_end = a0 + (a1 - a0) * progress;
+            draw_ring_arc(center, radius, a0, fill_end, 2.8, charging);
         }
     }
 }
