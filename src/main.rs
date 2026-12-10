@@ -1,8 +1,11 @@
 mod game;
 mod ui;
 
-use macroquad::audio::*;
-use game::{FrameInput, Game, Upgrade, map::WorldMap};
+use game::{
+    audio::{AudioManager, BgmTrack},
+    map::WorldMap,
+    FrameInput, Game, Screen, Upgrade,
+};
 use macroquad::prelude::*;
 
 #[macroquad::main("Palouse Plunders")]
@@ -12,15 +15,16 @@ async fn main() {
     let mut scenery = world.obstacles();
     game.select_stage(world.stage());
 
-     // Game Music
-     let music = load_sound("assets/audio/song.ogg").await.unwrap();
-
-     play_sound(&music, PlaySoundParams {
-     looped: true,
-     volume: 0.5,
-     });
+    // Load audio assets once before the main loop starts
+    let mut audio = AudioManager::load().await;
+    audio.set_bgm(BgmTrack::Menu);
 
     loop {
+
+        if is_key_pressed(KeyCode::M) {
+            audio.toggle_bgm_mute();
+        }
+
         if game.screen() == game::Screen::Menu {
             use game::stage::Stage;
             let selected = if is_key_pressed(KeyCode::Key1) {
@@ -64,6 +68,19 @@ async fn main() {
         };
         if !game.update_with_scenery(input, get_frame_time(), world.size(), &scenery) {
             break;
+        }
+
+        // Keep BGM synchronized with Menu vs. current Stage
+        let desired_bgm = match game.screen() {
+            Screen::Menu => BgmTrack::Menu,
+            Screen::GameOver => BgmTrack::GameOver,
+            _ => BgmTrack::Stage(world.stage()),
+        };
+        audio.set_bgm(desired_bgm);
+        audio.set_bgm_ducked(matches!(game.screen(), Screen::Paused));
+
+        for sfx in game.drain_sfx() {
+            audio.play_sfx(sfx);
         }
 
         ui::draw(&game, &world);

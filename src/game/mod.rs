@@ -1,4 +1,5 @@
 pub mod arsenal;
+pub mod audio;
 mod collision;
 pub mod enemy;
 pub mod enemy_attacks;
@@ -39,6 +40,7 @@ pub struct Game {
     weapon: Weapon,
     arsenal: arsenal::Arsenal,
     player: Player,
+    pending_sfx: Vec<audio::Sfx>,
 }
 
 impl Game {
@@ -137,6 +139,10 @@ impl Game {
         &self.arsenal
     }
 
+    pub fn drain_sfx(&mut self) -> Vec<audio::Sfx> {
+        std::mem::take(&mut self.pending_sfx)
+    }
+
     fn gain_experience(&mut self, collected: u32) {
         if collected == 0 {
             return;
@@ -229,6 +235,7 @@ impl Game {
                 self.arsenal = arsenal::Arsenal::default();
                 self.player = Player::default();
                 self.player.position = arena_size * 0.5;
+                self.pending_sfx.clear();
                 self.screen = Screen::Playing;
             }
             Screen::Menu if input.escape => return false,
@@ -276,6 +283,11 @@ impl Game {
                 if lost > 0 {
                     self.shake_timer = 0.24;
                     self.shake_strength = (3.0 + f32::from(lost) * 0.22).min(8.0);
+                    if self.player.health() == 0 {
+                        self.pending_sfx.push(audio::Sfx::PlayerDeath);
+                    } else {
+                        self.pending_sfx.push(audio::Sfx::PlayerHit);
+                    }
                 }
                 let player_position = self.player.position;
                 if self.player.health() == 0 {
@@ -304,6 +316,15 @@ impl Game {
                 self.defeated += self
                     .arsenal
                     .tick(delta_time, player_position, &mut self.enemies);
+                self.pending_sfx.extend(self.enemies.drain_sfx());
+                if self.enemies.victory_ready() {
+                    self.screen = Screen::Victory;
+                }
+
+                self.defeated += self
+                    .arsenal
+                    .tick(delta_time, player_position, &mut self.enemies);
+                self.pending_sfx.extend(self.enemies.drain_sfx());
                 if self.enemies.victory_ready() {
                     self.screen = Screen::Victory;
                 }

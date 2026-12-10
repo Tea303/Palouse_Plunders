@@ -1,6 +1,6 @@
 use macroquad::prelude::Vec2;
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq,)]
 pub enum Screen {
     #[default]
     Menu,
