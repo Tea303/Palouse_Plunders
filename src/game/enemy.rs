@@ -6,8 +6,6 @@ use std::time::Instant;
 
 use macroquad::prelude::{Vec2, vec2};
 
-use rayon::prelude::*;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnemyKind {
     FratGuy,
@@ -690,6 +688,12 @@ impl EnemyField {
         self.experience_gems.retain(|gem| {
             if position.distance_squared(gem.position) <= reach * reach {
                 collected = collected.saturating_add(gem.value);
+                let sfx = match gem.value {
+                    0..=3 => super::audio::Sfx::XpSmall,
+                    4..=10 => super::audio::Sfx::XpMedium,
+                    _ => super::audio::Sfx::XpLarge,
+                };
+                self.pending_sfx.push(sfx);
                 false
             } else {
                 true

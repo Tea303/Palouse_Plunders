@@ -10,6 +10,9 @@ pub enum Sfx {
     EnemyDeath,
     PlayerHit,
     PlayerDeath,
+    XpSmall,
+    XpMedium,
+    XpLarge,
 }
 
 #[derive(Hash, Eq, PartialEq, Clone, Copy, Debug)]
@@ -40,6 +43,9 @@ impl AudioManager {
             (Sfx::PlayerHit, "assets/audio/player_hit.wav"),
             (Sfx::PlayerDeath, "assets/audio/player_death.wav"),
             (Sfx::EnemyDeath, "assets/audio/enemy_death.wav"),
+            (Sfx::XpSmall, "assets/audio/xp_small.wav"),
+            (Sfx::XpMedium, "assets/audio/xp_medium.wav"),
+            (Sfx::XpLarge, "assets/audio/xp_large.wav"),
         ];
 
         for (key, path) in universal_files {

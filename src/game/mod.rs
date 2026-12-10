@@ -302,6 +302,7 @@ impl Game {
                 let collected = self
                     .enemies
                     .collect_experience(player_position, PLAYER_RADIUS);
+                self.pending_sfx.extend(self.enemies.drain_sfx());
                 self.gain_experience(collected);
                 if self.screen == Screen::UpgradeSelection {
                     return true;
