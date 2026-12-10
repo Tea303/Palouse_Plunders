@@ -14,6 +14,7 @@ pub enum Sfx {
     XpMedium,
     XpLarge,
     LevelUp,
+    Dash,
 }
 
 #[derive(Hash, Eq, PartialEq, Clone, Copy, Debug)]
@@ -48,6 +49,7 @@ impl AudioManager {
             (Sfx::XpMedium, "assets/audio/xp_medium.wav"),
             (Sfx::XpLarge, "assets/audio/xp_large.wav"),
             (Sfx::LevelUp, "assets/audio/level_up.wav"),
+            (Sfx::Dash, "assets/audio/dash.wav"),
         ];
 
         for (key, path) in universal_files {

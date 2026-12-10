@@ -59,6 +59,8 @@ async fn main() {
                 Some(Upgrade::UnlockBoomerang)
             } else if is_key_pressed(KeyCode::Key7) {
                 Some(Upgrade::ExtraDash)
+            } else {
+                None
             },
             enter: is_key_pressed(KeyCode::Enter)
                 || (game.screen() == game::Screen::Menu && ui::menu_start_clicked()),

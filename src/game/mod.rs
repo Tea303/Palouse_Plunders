@@ -258,8 +258,8 @@ impl Game {
                 self.shake_timer = (self.shake_timer - delta_time.max(0.0)).max(0.0);
                 self.enemies.tick_damage_numbers(delta_time);
                 self.player.tick_dash(delta_time);     
-                if input.dash {                       
-                    self.player.trigger_dash(input.movement);
+                if input.dash && self.player.trigger_dash(input.movement) {
+                    self.pending_sfx.push(audio::Sfx::Dash);
                 }                                       
                 self.player
                     .move_in_with_scenery(input.movement, delta_time, arena_size, scenery);
@@ -374,18 +374,21 @@ mod tests {
         upgrade: None,
         enter: true,
         escape: false,
+        dash: false,
         movement: Vec2::ZERO,
     };
     const ESCAPE: FrameInput = FrameInput {
         upgrade: None,
         enter: false,
         escape: true,
+        dash: false,
         movement: Vec2::ZERO,
     };
     const NO_INPUT: FrameInput = FrameInput {
         upgrade: None,
         enter: false,
         escape: false,
+        dash: false,
         movement: Vec2::ZERO,
     };
 

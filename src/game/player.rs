@@ -39,7 +39,7 @@ impl Player {
     const CONTACT_DAMAGE: u16 = 10;
     const DAMAGE_INTERVAL: f32 = 1.0;
     const INVINCIBLE: bool = false;
-    const DASH_SPEED: f32 = 680.0;
+    const DASH_SPEED_MULTIPLIER: f32 = 3.1;
     const DASH_DURATION: f32 = 0.14;
     const DASH_RECHARGE: f32 = 2.2;
     pub(super) const MAX_DASHES: u8 = 4;
@@ -155,7 +155,7 @@ impl Player {
         let slowed = seconds.max(0.0).min(self.slow_left);
         self.slow_left = (self.slow_left - seconds.max(0.0)).max(0.0);
         let step = if self.is_dashing() {                
-            self.dash_direction * Self::DASH_SPEED * seconds.max(0.0)     
+            self.dash_direction * (self.speed * Self::DASH_SPEED_MULTIPLIER) * seconds.max(0.0)     
         } else { 
             norm * self.speed * (seconds - slowed * 0.35)
         };

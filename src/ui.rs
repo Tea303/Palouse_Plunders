@@ -715,6 +715,7 @@ pub fn draw(game: &Game, world: &WorldMap) {
                 SKYBLUE
             };
             draw_circle_lines(player.x, player.y, PLAYER_RADIUS, 3.0, player_color);
+            draw_dash_ring(player, game.dash_status(), game.is_dashing());
             for number in game.damage_numbers() {
                 let opacity =
                     (number.remaining / crate::game::enemy::DamageNumber::DURATION).clamp(0.0, 1.0);
@@ -916,8 +917,7 @@ pub fn draw(game: &Game, world: &WorldMap) {
                 24,                                              
                 if dash_maxed { GRAY } else { WHITE },           
             );                                                  
-            centered("Press 1-7 to choose", center_y + 156.0, 20, LIGHTGRAY); // <--- UPDATE THIS LINE
-            centered("Press 1-6 to choose", center_y + 124.0, 20, LIGHTGRAY);
+            centered("Press 1-7 to choose", center_y + 156.0, 20, LIGHTGRAY); 
         }
         Screen::GameOver | Screen::Victory => {
             if game.screen() == Screen::Victory {
