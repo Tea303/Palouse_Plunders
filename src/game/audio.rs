@@ -118,11 +118,18 @@ impl AudioManager {
         }
 
         if let Some(sound) = self.sfx.get(&resolved) {
+            
+            let boost = match sfx {
+                Sfx::PlayerHit => 1.6, // Adjust higher/lower to taste
+                _ => 1.0,
+            };
+            let volume = self.sfx_volume * boost;
+
             play_sound(
                 sound,
                 PlaySoundParams {
                     looped: false,
-                    volume: (self.master_volume * self.sfx_volume).clamp(0.0, 1.0),
+                    volume
                 },
             );
             self.last_played.insert(resolved, now);
