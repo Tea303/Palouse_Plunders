@@ -1788,22 +1788,27 @@ fn draw_dash_ring(center: Vec2, status: (u8, u8, f32), is_dashing: bool) {
     let sector = std::f32::consts::TAU / f32::from(max_dashes);
     let gap = if max_dashes == 1 { 0.0 } else { 0.18 };
     let offset = -std::f32::consts::FRAC_PI_2;
-    let track = Color::new(0.14, 0.22, 0.28, 0.45);
+    let track = Color::new(0.10, 0.12, 0.14, 0.55);
     let ready = if is_dashing {
         Color::new(1.0, 1.0, 1.0, 0.95)
     } else {
-        Color::new(0.35, 0.92, 1.0, 0.92)
+        Color::new(1.0, 0.82, 0.22, 0.95) // Gold for ready stocks
     };
-    let charging = Color::new(0.35, 0.92, 1.0, 0.50);
+    let charging = Color::new(1.0, 0.58, 0.15, 0.65); // Amber-orange while recharging
+    let recharging = available < max_dashes;
     for i in 0..max_dashes {
         let a0 = offset + f32::from(i) * sector + gap * 0.5;
         let a1 = offset + f32::from(i + 1) * sector - gap * 0.5;
         draw_ring_arc(center, radius, a0, a1, 2.6, track);
-        if i < available {
+        if !recharging {
             draw_ring_arc(center, radius, a0, a1, 3.0, ready);
-        } else if i == available && progress > 0.0 {
-            let fill_end = a0 + (a1 - a0) * progress;
-            draw_ring_arc(center, radius, a0, fill_end, 2.8, charging);
+        } else if i == 0 {
+            if progress > 0.0 {
+                let fill_end = a0 + (a1 - a0) * progress;
+                draw_ring_arc(center, radius, a0, fill_end, 2.8, charging);
+            }
+        } else if i <= available {
+            draw_ring_arc(center, radius, a0, a1, 3.0, ready);
         }
     }
 }
