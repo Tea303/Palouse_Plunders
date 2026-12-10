@@ -152,6 +152,7 @@ impl Game {
         let gained_levels = self.level_progress().0 - previous_level;
         if gained_levels > 0 {
             self.pending_upgrades += gained_levels;
+            self.pending_sfx.push(audio::Sfx::LevelUp);
             self.screen = Screen::UpgradeSelection;
         }
     }
