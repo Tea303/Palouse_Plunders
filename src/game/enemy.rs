@@ -1,4 +1,7 @@
 use std::process;
+#[cfg(not(target_arch = "wasm32"))]
+use rayon::prelude::*;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
 use macroquad::prelude::{Vec2, vec2};
@@ -833,6 +836,7 @@ impl EnemyField {
                 .retain_mut(|shot| shot.advance_with_cover(dt, player_position, hit, scenery));
 
 // ********************* START OF PARALLEL THREADING FOR ENEMIES *********************************
+            #[cfg(not(target_arch = "wasm32"))]
             let start = Instant::now();
 
 
@@ -851,8 +855,13 @@ impl EnemyField {
 
             // iterate over the active enemies and update them with combat_step
             // return a tuple of the shot and hit temp variable
+            #[cfg(not(target_arch = "wasm32"))]
             let hit_and_shot: Vec<( Option<EnemyHit>, Vec<HostileShot>)> = 
-            self.active.par_iter_mut().map(update_enemy).collect();
+                self.active.par_iter_mut().map(update_enemy).collect();
+
+            #[cfg(target_arch = "wasm32")]
+            let hit_and_shot: Vec<( Option<EnemyHit>, Vec<HostileShot>)> = 
+                self.active.iter_mut().map(update_enemy).collect();
 
             // Iterate over the hit_and_shot vector and update hostile_shots and enemy_hit
             for (hit_temp, shot_temp) in hit_and_shot {
@@ -866,6 +875,7 @@ impl EnemyField {
                 }
             }
             
+            #[cfg(not(target_arch = "wasm32"))]
             let elapsed = start.elapsed();
             println!(
                 "Enemies: {} | Update time: {:?}",

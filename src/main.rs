@@ -10,6 +10,8 @@ use macroquad::prelude::*;
 
 #[macroquad::main("Palouse Plunders")]
 async fn main() {
+    next_frame().await;
+    
     let mut game = Game::default();
     let mut world = WorldMap::new(game::stage::Stage::Fields);
     let mut scenery = world.obstacles();
