@@ -74,8 +74,10 @@ impl Player {
         if self.is_dashing() {
             return false;
         }
-        let Some(slot) = (0..usize::from(self.max_dashes))
-            .rev()
+        let n = usize::from(self.max_dashes);
+        let start = self.charging_slot.unwrap_or(0);
+        let Some(slot) = (1..=n)
+            .map(|offset| (start + n - offset) % n)
             .find(|&i| self.dash_slots[i])
         else {
             return false;
@@ -106,8 +108,9 @@ impl Player {
                 };
                 self.dash_recharge_timer -= Self::DASH_RECHARGE;
                 self.dash_slots[slot] = true;
-                self.charging_slot = (0..usize::from(self.max_dashes))
-                    .rev()
+                let n = usize::from(self.max_dashes);
+                self.charging_slot = (1..=n)
+                    .map(|offset| (slot + n - offset) % n)
                     .find(|&i| !self.dash_slots[i]);
                 if self.charging_slot.is_none() {
                     self.dash_recharge_timer = 0.0;
