@@ -70,6 +70,13 @@ impl Game {
         Player::MAX_HEALTH
     }
 
+    pub fn dash_status(&self) -> (u8, u8, f32) {
+        self.player.dash_status()              
+    }                                     
+
+    pub fn is_dashing(&self) -> bool {    
+        self.player.is_dashing() 
+    }
     pub fn elapsed(&self) -> f32 {
         self.elapsed
     }
@@ -179,6 +186,11 @@ impl Game {
                 self.arsenal.upgrade_attack_speed();
             }
             Upgrade::MovementSpeed => self.player.upgrade_speed(),
+            Upgrade::ExtraDash => {     
+                if !self.player.upgrade_dash() {
+                    return;              
+                }                       
+            }                              
             Upgrade::UnlockPitchfork => {
                 if !self.arsenal.unlock(arsenal::ExtraWeapon::Pitchfork) {
                     return;
@@ -245,6 +257,10 @@ impl Game {
                 let hp_before = self.player.health();
                 self.shake_timer = (self.shake_timer - delta_time.max(0.0)).max(0.0);
                 self.enemies.tick_damage_numbers(delta_time);
+                self.player.tick_dash(delta_time);     
+                if input.dash {                       
+                    self.player.trigger_dash(input.movement);
+                }                                       
                 self.player
                     .move_in_with_scenery(input.movement, delta_time, arena_size, scenery);
                 let player_position = self.player.position;

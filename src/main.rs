@@ -57,12 +57,13 @@ async fn main() {
                 Some(Upgrade::UnlockScythe)
             } else if is_key_pressed(KeyCode::Key6) {
                 Some(Upgrade::UnlockBoomerang)
-            } else {
-                None
+            } else if is_key_pressed(KeyCode::Key7) {
+                Some(Upgrade::ExtraDash)
             },
             enter: is_key_pressed(KeyCode::Enter)
                 || (game.screen() == game::Screen::Menu && ui::menu_start_clicked()),
             escape: is_key_pressed(KeyCode::Escape),
+            dash: is_key_pressed(KeyCode::Space),
             movement: vec2(
                 axis(KeyCode::D, KeyCode::Right) - axis(KeyCode::A, KeyCode::Left),
                 axis(KeyCode::S, KeyCode::Down) - axis(KeyCode::W, KeyCode::Up),

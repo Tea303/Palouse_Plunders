@@ -7,6 +7,12 @@ pub(super) struct Player {
     speed: f32,
     damage_cooldown: f32,
     slow_left: f32,
+    max_dashes: u8,
+    dashes_available: u8,
+    dash_recharge_timer: f32,
+    dash_timer: f32,
+    dash_direction: Vec2,
+    last_direction: Vec2, 
 }
 
 impl Default for Player {
@@ -17,6 +23,12 @@ impl Default for Player {
             speed: Self::SPEED,
             damage_cooldown: 0.0,
             slow_left: 0.0,
+            max_dashes: 1,
+            dashes_available: 1,
+            dash_recharge_timer: 0.0,
+            dash_timer: 0.0,
+            dash_direction: Vec2::X,
+            last_direction: Vec2::X,
         }
     }
 }
@@ -27,14 +39,68 @@ impl Player {
     const CONTACT_DAMAGE: u16 = 10;
     const DAMAGE_INTERVAL: f32 = 1.0;
     const INVINCIBLE: bool = false;
+    const DASH_SPEED: f32 = 680.0;
+    const DASH_DURATION: f32 = 0.14;
+    const DASH_RECHARGE: f32 = 2.2;
+    pub(super) const MAX_DASHES: u8 = 4;
 
     pub(super) fn health(&self) -> u16 {
         self.health
     }
 
+    pub(super) fn is_dashing(&self) -> bool { 
+        self.dash_timer > 0.0      
+    }                                    
+
+    pub(super) fn dash_status(&self) -> (u8, u8, f32) { 
+        let progress = (self.dash_recharge_timer / Self::DASH_RECHARGE).clamp(0.0, 1.0); 
+        (self.dashes_available, self.max_dashes, progress) 
+    }                                                     
+
+    pub(super) fn upgrade_dash(&mut self) -> bool {
+        if self.max_dashes >= Self::MAX_DASHES {   
+            return false;                           
+        }                                          
+        self.max_dashes += 1;                     
+        self.dashes_available += 1;                
+        true                                       
+    }                                             
+
+    pub(super) fn trigger_dash(&mut self, movement: Vec2) -> bool { 
+        if self.dashes_available == 0 || self.is_dashing() {        
+            return false;                                          
+        }                                                        
+        self.dashes_available -= 1;                             
+        self.dash_timer = Self::DASH_DURATION;                   
+        let dir = movement.normalize_or_zero();                    
+        self.dash_direction = if dir.length_squared() > 0.0 {      
+            dir                                                  
+        } else {                                                  
+            self.last_direction                                   
+        };                                                         
+        true                                                       
+    }                                                             
+
+    pub(super) fn tick_dash(&mut self, seconds: f32) {             
+        let dt = seconds.max(0.0);                                 
+        self.dash_timer = (self.dash_timer - dt).max(0.0);        
+        if self.dashes_available < self.max_dashes {               
+            self.dash_recharge_timer += dt;                         
+            while self.dash_recharge_timer >= Self::DASH_RECHARGE   
+                && self.dashes_available < self.max_dashes       
+            {                                                      
+                self.dash_recharge_timer -= Self::DASH_RECHARGE;    
+                self.dashes_available += 1;                        
+            }                                                       
+            if self.dashes_available == self.max_dashes {          
+                self.dash_recharge_timer = 0.0;                    
+            }                                                      
+        }                                                       
+    }                                                          
+
     pub(super) fn update_contact(&mut self, touching_enemy: bool, seconds: f32) {
         self.damage_cooldown = (self.damage_cooldown - seconds).max(0.0);
-        if touching_enemy && self.damage_cooldown == 0.0 && self.health > 0 {
+        if touching_enemy && self.damage_cooldown == 0.0 && self.health > 0 && !self.is_dashing() {
             if !Self::INVINCIBLE {
                 self.health = self.health.saturating_sub(Self::CONTACT_DAMAGE);
             }
@@ -48,7 +114,7 @@ impl Player {
         arena: Vec2,
         scenery: &[super::environment::Scenery],
     ) {
-        if self.damage_cooldown > 0.0 || self.health == 0 {
+        if self.damage_cooldown > 0.0 || self.health == 0 || self.is_dashing() {
             return;
         }
         if !Self::INVINCIBLE {
@@ -82,9 +148,17 @@ impl Player {
         arena: Vec2,
         scenery: &[super::environment::Scenery],
     ) {
+        let norm = direction.normalize_or_zero();
+        if norm.length_squared() > 0.0 {          
+            self.last_direction = norm;           
+        }                                     
         let slowed = seconds.max(0.0).min(self.slow_left);
         self.slow_left = (self.slow_left - seconds.max(0.0)).max(0.0);
-        let step = direction.normalize_or_zero() * self.speed * (seconds - slowed * 0.35);
+        let step = if self.is_dashing() {                
+            self.dash_direction * Self::DASH_SPEED * seconds.max(0.0)     
+        } else { 
+            norm * self.speed * (seconds - slowed * 0.35)
+        };
         let inset = (arena * 0.5).min(Vec2::splat(super::PLAYER_RADIUS));
         let target = (self.position + step).clamp(inset, arena - inset);
         self.position = if scenery.is_empty() {

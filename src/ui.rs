@@ -707,7 +707,9 @@ pub fn draw(game: &Game, world: &WorldMap) {
                     stage_color(220, 170, 85),
                 );
             }
-            let player_color = if game.player_touching_enemy() {
+            let player_color = if game.is_dashing() {           
+                WHITE                                        
+            } else if game.player_touching_enemy() {
                 RED
             } else {
                 SKYBLUE
@@ -833,7 +835,7 @@ pub fn draw(game: &Game, world: &WorldMap) {
                 }
             }
             centered(
-                "WASD / Arrows: Move   |   Esc: Pause",
+                "WASD / Arrows: Move   |   Space: Dash   |   Esc: Pause", 
                 screen_height() - 18.0,
                 20,
                 LIGHTGRAY,
@@ -901,6 +903,20 @@ pub fn draw(game: &Game, world: &WorldMap) {
                     if owned { GRAY } else { WHITE },
                 );
             }
+            let (_, max_dashes, _) = game.dash_status();         
+            let dash_maxed = max_dashes >= 4;                   
+            let dash_text = if dash_maxed {                      
+                "7: Extra dash (MAX)".to_string()                
+            } else {                                              
+                format!("7: Extra dash +1 ({}/4)", max_dashes)     
+            };                                                 
+            centered(                                           
+                &dash_text,                                     
+                center_y + 120.0,                              
+                24,                                              
+                if dash_maxed { GRAY } else { WHITE },           
+            );                                                  
+            centered("Press 1-7 to choose", center_y + 156.0, 20, LIGHTGRAY); // <--- UPDATE THIS LINE
             centered("Press 1-6 to choose", center_y + 124.0, 20, LIGHTGRAY);
         }
         Screen::GameOver | Screen::Victory => {
@@ -1746,6 +1762,50 @@ fn centered(text: &str, y: f32, size: u16, color: Color) {
         f32::from(size),
         color,
     );
+}
+
+fn draw_ring_arc(center: Vec2, radius: f32, start: f32, end: f32, thickness: f32, color: Color) {
+    let span = end - start;
+    if span <= 0.001 {
+        return;
+    }
+    let steps = (span * 12.0).ceil().max(4.0) as usize;
+    let mut prev = center + fx_dir(start) * radius;
+    for i in 1..=steps {
+        let a = start + span * (i as f32 / steps as f32);
+        let next = center + fx_dir(a) * radius;
+        draw_line(prev.x, prev.y, next.x, next.y, thickness, color);
+        prev = next;
+    }
+}
+
+fn draw_dash_ring(center: Vec2, status: (u8, u8, f32), is_dashing: bool) {
+    let (available, max_dashes, progress) = status;
+    if max_dashes == 0 {
+        return;
+    }
+    let radius = PLAYER_RADIUS + 7.5;
+    let sector = std::f32::consts::TAU / f32::from(max_dashes);
+    let gap = if max_dashes == 1 { 0.0 } else { 0.18 };
+    let offset = -std::f32::consts::FRAC_PI_2;
+    let track = Color::new(0.14, 0.22, 0.28, 0.45);
+    let ready = if is_dashing {
+        Color::new(1.0, 1.0, 1.0, 0.95)
+    } else {
+        Color::new(0.35, 0.92, 1.0, 0.92)
+    };
+    let charging = Color::new(0.35, 0.92, 1.0, 0.50);
+    for i in 0..max_dashes {
+        let a0 = offset + f32::from(i) * sector + gap * 0.5;
+        let a1 = offset + f32::from(i + 1) * sector - gap * 0.5;
+        draw_ring_arc(center, radius, a0, a1, 2.6, track);
+        if i < available {
+            draw_ring_arc(center, radius, a0, a1, 3.0, ready);
+        } else if i == available && progress > 0.0 {
+            let fill_end = a0 + (a1 - a0) * progress;
+            draw_ring_arc(center, radius, a0, fill_end, 2.8, charging);
+        }
+    }
 }
 
 fn draw_campus_hostile_projectile(shot: &crate::game::enemy_attacks::HostileShot, time: f32) {

@@ -16,6 +16,7 @@ pub enum Upgrade {
     Damage,
     AttackSpeed,
     MovementSpeed,
+    ExtraDash,
     UnlockPitchfork,
     UnlockScythe,
     UnlockBoomerang,
@@ -25,5 +26,6 @@ pub struct FrameInput {
     pub upgrade: Option<Upgrade>,
     pub enter: bool,
     pub escape: bool,
+    pub dash: bool,
     pub movement: Vec2,
 }
