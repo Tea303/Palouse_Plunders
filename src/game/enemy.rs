@@ -1,4 +1,9 @@
+use std::process;
+use std::time::Instant;
+
 use macroquad::prelude::{Vec2, vec2};
+
+use rayon::prelude::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnemyKind {
@@ -187,7 +192,9 @@ impl Health {
     }
 }
 
-use super::enemy_attacks::{AttackCue, Brain, EnemyHit, HostileShot};
+use crate::game::projectile;
+
+use super::enemy_attacks::{AttackCue, Brain, EnemyHit, HostileShot, record_hit, MAX_SHOTS};
 
 #[derive(Debug, Clone, Copy)]
 pub struct EnemyVisual {
@@ -220,7 +227,7 @@ impl DamageNumber {
     pub const DURATION: f32 = 0.65;
 }
 
-pub trait Enemy: std::fmt::Debug {
+pub trait Enemy: std::fmt::Debug + Send {
     fn throw_pose(&self) -> Option<(Vec2, f32, super::enemy_attacks::ShotKind)> {
         None
     }
@@ -481,7 +488,7 @@ impl Enemy for WaveEnemy {
 }
 
 const SPAWN_PADDING: f32 = 18.0;
-const MAX_ENEMIES: usize = 120;
+const MAX_ENEMIES: usize = 10_000;
 const WAVE_SECONDS: f64 = 60.0;
 pub const RUN_SECONDS: f64 = 600.0;
 
@@ -494,8 +501,9 @@ fn spawn_interval(elapsed: f64) -> f64 {
         1 => 1.0,
         2 => 0.75,
         3..=5 => 0.5,
-        6..=9 => 0.375,
-        _ => 0.25,
+        5..=9 => 0.375,
+        7 => 0.25,
+        _ => 0.001,
     }
 }
 
@@ -823,9 +831,48 @@ impl EnemyField {
             let hit = &mut self.pending_hit;
             self.hostile_shots
                 .retain_mut(|shot| shot.advance_with_cover(dt, player_position, hit, scenery));
-            for enemy in &mut self.active {
-                enemy.combat_step(player_position, dt, scenery, &mut self.hostile_shots, hit);
+
+// ********************* START OF PARALLEL THREADING FOR ENEMIES *********************************
+            let start = Instant::now();
+
+
+            // create a closure for updating enemy
+            let update_enemy = |enemy: &mut  Box<dyn Enemy>| {
+
+                // create temp variable for hit and shot
+                // hit and shot should not be updated in parallel, so instead
+                // they will be updated sequentually after enemy_updates happens in parallel.
+                let mut hit_temp = None;
+                let mut shot_temp: Vec<HostileShot> = Vec::new();
+
+                enemy.combat_step(player_position, dt, scenery, &mut shot_temp, &mut hit_temp);
+                (hit_temp, shot_temp)
+            };
+
+            // iterate over the active enemies and update them with combat_step
+            // return a tuple of the shot and hit temp variable
+            let hit_and_shot: Vec<( Option<EnemyHit>, Vec<HostileShot>)> = 
+            self.active.par_iter_mut().map(update_enemy).collect();
+
+            // Iterate over the hit_and_shot vector and update hostile_shots and enemy_hit
+            for (hit_temp, shot_temp) in hit_and_shot {
+                for projectile in shot_temp {
+                    if self.hostile_shots.len() < MAX_SHOTS {
+                        self.hostile_shots.push(projectile);
+                    }
+                }
+                if let Some(enemy_hit) = hit_temp {
+                    record_hit(hit, enemy_hit);
+                }
             }
+            
+            let elapsed = start.elapsed();
+            println!(
+                "Enemies: {} | Update time: {:?}",
+                self.active.len(),
+                elapsed
+            );
+// ********************* END OF PARALLEL THREADING FOR ENEMIES *********************************
             remaining -= dt;
         }
     }
