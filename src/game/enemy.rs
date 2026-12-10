@@ -839,7 +839,6 @@ impl EnemyField {
             #[cfg(not(target_arch = "wasm32"))]
             let start = Instant::now();
 
-
             // create a closure for updating enemy
             let update_enemy = |enemy: &mut  Box<dyn Enemy>| {
 
@@ -876,12 +875,15 @@ impl EnemyField {
             }
             
             #[cfg(not(target_arch = "wasm32"))]
-            let elapsed = start.elapsed();
-            println!(
-                "Enemies: {} | Update time: {:?}",
-                self.active.len(),
-                elapsed
-            );
+            {
+                let elapsed = start.elapsed();
+                println!(
+                    "Enemies: {} | Update time: {:?}",
+                    self.active.len(),
+                    elapsed
+                );
+            }
+            
 // ********************* END OF PARALLEL THREADING FOR ENEMIES *********************************
             remaining -= dt;
         }
