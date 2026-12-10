@@ -77,6 +77,12 @@ impl Game {
     pub fn is_dashing(&self) -> bool {    
         self.player.is_dashing() 
     }
+
+    pub fn camera_zoom_scale(&self) -> f32 {
+        const ZOOM_STRENGTH: f32 = 0.22;
+        1.0 + ZOOM_STRENGTH * (1.0 + self.player.speed_upgrades() as f32).ln()
+    }
+    
     pub fn elapsed(&self) -> f32 {
         self.elapsed
     }

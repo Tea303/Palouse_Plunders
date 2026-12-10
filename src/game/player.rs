@@ -5,6 +5,7 @@ pub(super) struct Player {
     pub(super) position: Vec2,
     health: u16,
     speed: f32,
+    speed_upgrades: u32,
     damage_cooldown: f32,
     slow_left: f32,
     max_dashes: u8,
@@ -23,6 +24,7 @@ impl Default for Player {
             position: Vec2::ZERO,
             health: Self::MAX_HEALTH,
             speed: Self::SPEED,
+            speed_upgrades: 0,
             damage_cooldown: 0.0,
             slow_left: 0.0,
             max_dashes: 1,
@@ -154,8 +156,13 @@ impl Player {
         );
     }
 
+    pub fn speed_upgrades(&self) -> u32 {
+        self.speed_upgrades
+    }
+
     pub(super) fn upgrade_speed(&mut self) {
         self.speed = (self.speed * 1.1).min(1000.0);
+        self.speed_upgrades += 1;
     }
 
     #[cfg(test)]

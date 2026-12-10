@@ -624,10 +624,9 @@ pub fn draw(game: &Game, world: &WorldMap) {
             draw_palouse_menu(world);
         }
         Screen::Playing => {
-            let view = world.follow_rect(
-                game.player_position(),
-                vec2(screen_width(), screen_height()),
-            );
+            let view_size = (vec2(screen_width(), screen_height()) * game.camera_zoom_scale())
+                .min(world.size());
+            let view = world.follow_rect(game.player_position(), view_size);
             let mut camera = Camera2D::from_display_rect(view);
             camera.zoom.y = camera.zoom.y.abs();
             camera.target += game.shake_offset();
