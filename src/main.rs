@@ -1,7 +1,11 @@
 mod game;
 mod ui;
 
-use game::{FrameInput, Game, Upgrade, Screen, audio::{AudioManager, BgmTrack}, map::WorldMap};
+use game::{
+    FrameInput, Game, Screen, Upgrade,
+    audio::{AudioManager, BgmTrack},
+    map::WorldMap,
+};
 use macroquad::prelude::*;
 
 #[macroquad::main("Palouse Plunders")]
@@ -72,6 +76,8 @@ async fn main() {
         let input = FrameInput {
             upgrade: if is_key_pressed(KeyCode::R) {
                 Some(Upgrade::Regeneration)
+            } else if is_key_pressed(KeyCode::F) {
+                Some(Upgrade::ExtraDash)
             } else if is_key_pressed(KeyCode::Key1) {
                 Some(Upgrade::Damage)
             } else if is_key_pressed(KeyCode::Key2) {
@@ -121,6 +127,7 @@ async fn main() {
             escape: is_key_pressed(KeyCode::Escape)
                 || (game.screen() == game::Screen::GameOver && ui::death_menu_clicked(&game))
                 || (game.screen() == game::Screen::Victory && ui::victory_menu_clicked()),
+            dash: is_key_pressed(KeyCode::Space),
             movement: vec2(
                 axis(KeyCode::D, KeyCode::Right) - axis(KeyCode::A, KeyCode::Left),
                 axis(KeyCode::S, KeyCode::Down) - axis(KeyCode::W, KeyCode::Up),
@@ -128,10 +135,9 @@ async fn main() {
         };
         let aim =
             if game.screen() == game::Screen::Playing && is_mouse_button_down(MouseButton::Left) {
-                let view = world.follow_rect(
-                    game.player_position(),
-                    vec2(screen_width(), screen_height()),
-                );
+                let view_size = (vec2(screen_width(), screen_height()) * game.camera_zoom_scale())
+                    .min(world.size());
+                let view = world.follow_rect(game.player_position(), view_size);
                 let mut camera = Camera2D::from_display_rect(view);
                 camera.zoom.y = camera.zoom.y.abs();
                 camera.target += game.shake_offset() + ui::palouse_landing_shake(&game);
@@ -162,7 +168,10 @@ async fn main() {
             _ => BgmTrack::Stage(world.stage()),
         };
         audio.set_bgm(desired_bgm);
-        audio.set_bgm_ducked(matches!(game.screen(), Screen::Paused | Screen::UpgradeSelection));
+        audio.set_bgm_ducked(matches!(
+            game.screen(),
+            Screen::Paused | Screen::UpgradeSelection
+        ));
         for sfx in game.drain_sfx() {
             audio.play_sfx(sfx);
         }

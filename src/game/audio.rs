@@ -1,6 +1,8 @@
-use std::collections::HashMap;
-use macroquad::audio::{load_sound, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
+use macroquad::audio::{
+    PlaySoundParams, Sound, load_sound, play_sound, set_sound_volume, stop_sound,
+};
 use macroquad::prelude::get_time;
+use std::collections::HashMap;
 
 use crate::game::{enemy::EnemyKind, stage::Stage};
 
@@ -14,6 +16,7 @@ pub enum Sfx {
     XpMedium,
     XpLarge,
     LevelUp,
+    Dash,
 }
 
 #[derive(Hash, Eq, PartialEq, Clone, Copy, Debug)]
@@ -48,6 +51,7 @@ impl AudioManager {
             (Sfx::XpMedium, "assets/audio/xp_medium.wav"),
             (Sfx::XpLarge, "assets/audio/xp_large.wav"),
             (Sfx::LevelUp, "assets/audio/level_up.wav"),
+            (Sfx::Dash, "assets/audio/dash.wav"),
         ];
 
         for (key, path) in universal_files {
@@ -56,9 +60,7 @@ impl AudioManager {
             }
         }
 
-        let enemy_hit_files = [
-            (EnemyKind::Squirrel, "assets/audio/squirrel_hit.wav"),
-        ];
+        let enemy_hit_files = [(EnemyKind::Squirrel, "assets/audio/squirrel_hit.wav")];
 
         for (kind, path) in enemy_hit_files {
             if let Ok(sound) = load_sound(path).await {
@@ -69,9 +71,18 @@ impl AudioManager {
         let mut bgm_tracks = HashMap::new();
         let bgm_files = [
             (BgmTrack::Menu, "assets/audio/bgm.ogg"),
-            (BgmTrack::Stage(Stage::Fields), "assets/audio/bgm_fields.ogg"),
-            (BgmTrack::Stage(Stage::Campus), "assets/audio/bgm_campus.ogg"),
-            (BgmTrack::Stage(Stage::Downtown), "assets/audio/bgm_downtown.ogg"),
+            (
+                BgmTrack::Stage(Stage::Fields),
+                "assets/audio/bgm_fields.ogg",
+            ),
+            (
+                BgmTrack::Stage(Stage::Campus),
+                "assets/audio/bgm_campus.ogg",
+            ),
+            (
+                BgmTrack::Stage(Stage::Downtown),
+                "assets/audio/bgm_downtown.ogg",
+            ),
             (BgmTrack::GameOver, "assets/audio/continue.ogg"),
         ];
 
@@ -116,11 +127,17 @@ impl AudioManager {
         }
 
         if let Some(sound) = self.sfx.get(&resolved) {
+            let boost = match resolved {
+                Sfx::PlayerHit => 1.6, // Adjust higher/lower to taste
+                _ => 1.0,
+            };
+            let volume = self.sfx_volume * boost;
+
             play_sound(
                 sound,
                 PlaySoundParams {
                     looped: false,
-                    volume: (self.master_volume * self.sfx_volume).clamp(0.0, 1.0),
+                    volume,
                 },
             );
             self.last_played.insert(resolved, now);

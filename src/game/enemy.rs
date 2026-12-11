@@ -1,6 +1,6 @@
+use macroquad::prelude::{Vec2, vec2};
 #[cfg(not(target_arch = "wasm32"))]
 use rayon::prelude::*;
-use macroquad::prelude::{Vec2, vec2};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnemyKind {
@@ -189,7 +189,7 @@ impl Health {
     }
 }
 
-use super::enemy_attacks::{AttackCue, Brain, EnemyHit, HostileShot, record_hit, MAX_SHOTS};
+use super::enemy_attacks::{AttackCue, Brain, EnemyHit, HostileShot, MAX_SHOTS, record_hit};
 
 #[derive(Debug, Clone, Copy)]
 pub struct EnemyVisual {
@@ -1177,7 +1177,13 @@ impl EnemyField {
             let update_enemy = |enemy: &mut Box<dyn Enemy>| {
                 let mut local_hit = None;
                 let mut local_shots = Vec::new();
-                enemy.combat_step(player_position, dt, scenery, &mut local_shots, &mut local_hit);
+                enemy.combat_step(
+                    player_position,
+                    dt,
+                    scenery,
+                    &mut local_shots,
+                    &mut local_hit,
+                );
                 (local_hit, local_shots)
             };
             #[cfg(not(target_arch = "wasm32"))]
@@ -1196,7 +1202,11 @@ impl EnemyField {
             }
             #[cfg(not(target_arch = "wasm32"))]
             if std::env::var_os("PALOUSE_PROFILE_ENEMIES").is_some() {
-                println!("Enemies: {} | Update time: {:?}", self.active.len(), start.elapsed());
+                println!(
+                    "Enemies: {} | Update time: {:?}",
+                    self.active.len(),
+                    start.elapsed()
+                );
             }
             remaining -= dt;
         }

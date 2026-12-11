@@ -348,6 +348,7 @@ pub struct Game {
     damage_upgrades: u8,
     attack_speed_upgrades: u8,
     shake_timer: f32,
+    damage_flash_timer: f32,
     shake_strength: f32,
     projectiles: Vec<Projectile>,
     weapon: Weapon,
@@ -495,7 +496,11 @@ impl Game {
     fn palouse_is_weapon_choice(upgrade: Upgrade) -> bool {
         !matches!(
             upgrade,
-            Upgrade::Damage | Upgrade::AttackSpeed | Upgrade::MovementSpeed | Upgrade::Regeneration
+            Upgrade::Damage
+                | Upgrade::AttackSpeed
+                | Upgrade::MovementSpeed
+                | Upgrade::Regeneration
+                | Upgrade::ExtraDash
         )
     }
     pub fn palouse_weapon_slot_available(&self, upgrade: Upgrade) -> bool {
@@ -554,6 +559,23 @@ impl Game {
 
     pub fn player_max_health(&self) -> u16 {
         Player::MAX_HEALTH
+    }
+
+    pub fn dash_status(&self) -> ([bool; 4], u8, Option<usize>, f32) {
+        self.player.dash_status()
+    }
+
+    pub fn is_dashing(&self) -> bool {
+        self.player.is_dashing()
+    }
+
+    pub fn camera_zoom_scale(&self) -> f32 {
+        const ZOOM_STRENGTH: f32 = 0.22;
+        1.0 + ZOOM_STRENGTH * (1.0 + self.player.speed_upgrades() as f32).ln()
+    }
+
+    pub fn damage_flash_alpha(&self) -> f32 {
+        (self.damage_flash_timer / 1.0).clamp(0.0, 1.0)
     }
 
     pub fn elapsed(&self) -> f32 {
@@ -702,6 +724,11 @@ impl Game {
                 self.player.upgrade_speed();
                 self.palouse_movement_upgrades += 1;
             }
+            Upgrade::ExtraDash => {
+                if !self.player.upgrade_dash() {
+                    return;
+                }
+            }
             Upgrade::UnlockPitchfork => {
                 if !self.arsenal.unlock(arsenal::ExtraWeapon::Pitchfork) {
                     return;
@@ -762,6 +789,7 @@ impl Game {
                 self.palouse_movement_upgrades = 0;
                 self.palouse_bought_abilities.clear();
                 self.shake_timer = 0.0;
+                self.damage_flash_timer = 0.0;
                 self.shake_strength = 0.0;
                 self.projectiles.clear();
                 self.weapon = Weapon::default();
@@ -792,8 +820,13 @@ impl Game {
                 }
                 let hp_before = self.player.health();
                 self.shake_timer = (self.shake_timer - delta_time.max(0.0)).max(0.0);
+                self.damage_flash_timer = (self.damage_flash_timer - delta_time.max(0.0)).max(0.0);
                 self.enemies.tick_damage_numbers(delta_time);
                 let player_before = self.player.position;
+                self.player.tick_dash(delta_time);
+                if input.dash && self.player.trigger_dash(input.movement) {
+                    self.pending_sfx.push(audio::Sfx::Dash);
+                }
                 self.player
                     .move_in_with_scenery(input.movement, delta_time, arena_size, scenery);
                 let travel = self.player.position - player_before;
@@ -885,6 +918,7 @@ impl Game {
                         remaining: 0.85,
                     });
                     self.shake_timer = 0.24;
+                    self.damage_flash_timer = 1.0;
                     self.shake_strength = (3.0 + f32::from(lost) * 0.22).min(8.0);
                 }
                 let player_position = self.player.position;
@@ -938,6 +972,7 @@ impl Game {
                     &mut self.enemies,
                     scenery,
                 );
+                self.pending_sfx.extend(self.enemies.drain_sfx());
                 if self.enemies.victory_ready() && !self.enemies.magnet_pending() {
                     self.screen = Screen::Victory;
                 }
@@ -974,18 +1009,21 @@ mod tests {
         upgrade: None,
         enter: true,
         escape: false,
+        dash: false,
         movement: Vec2::ZERO,
     };
     const ESCAPE: FrameInput = FrameInput {
         upgrade: None,
         enter: false,
         escape: true,
+        dash: false,
         movement: Vec2::ZERO,
     };
     const NO_INPUT: FrameInput = FrameInput {
         upgrade: None,
         enter: false,
         escape: false,
+        dash: false,
         movement: Vec2::ZERO,
     };
 
@@ -1603,6 +1641,7 @@ mod companion_tests {
         upgrade: None,
         enter: true,
         escape: false,
+        dash: false,
         movement: Vec2::ZERO,
     };
     #[test]
@@ -1654,6 +1693,7 @@ mod companion_tests {
                 upgrade: None,
                 enter: false,
                 escape: false,
+                dash: false,
                 movement: Vec2::X,
             },
             2.,
@@ -1696,6 +1736,7 @@ mod palouse_v023_tests {
                 upgrade: None,
                 enter: true,
                 escape: false,
+                dash: false,
                 movement: Vec2::ZERO,
             },
             0.,
@@ -1792,4 +1833,140 @@ fn only_one_medkit_can_be_on_the_map() {
     g.health_packs.clear();
     g.offer_health_pack(Vec2::X * 100.);
     assert_eq!(g.health_packs()[0].position, Vec2::X * 100.);
+}
+
+#[cfg(test)]
+mod dash_merge_tests {
+    use super::*;
+
+    const START: FrameInput = FrameInput {
+        upgrade: None,
+        enter: true,
+        escape: false,
+        dash: false,
+        movement: Vec2::ZERO,
+    };
+
+    #[test]
+    fn dash_distance_scales_with_speed_recharges_and_emits_sfx() {
+        let mut g = Game::default();
+        let arena = Vec2::splat(2000.0);
+        g.update(START, 0.0, arena);
+        let start_pos = g.player_position();
+        g.update(
+            FrameInput {
+                upgrade: None,
+                enter: false,
+                escape: false,
+                dash: true,
+                movement: Vec2::X,
+            },
+            0.14,
+            arena,
+        );
+        assert!(g.drain_sfx().contains(&audio::Sfx::Dash));
+        let base_dash_dist = g.player_position().x - start_pos.x;
+        assert!(base_dash_dist > 90.0);
+
+        // Recharge completes after 2.2s and speed upgrade increases dash distance.
+        g.update(
+            FrameInput {
+                upgrade: None,
+                enter: false,
+                escape: false,
+                dash: false,
+                movement: Vec2::ZERO,
+            },
+            2.3,
+            arena,
+        );
+        assert!(g.dash_status().0[0]);
+        g.pending_upgrades = 1;
+        g.choose_upgrade(Upgrade::MovementSpeed);
+        let before_upgraded = g.player_position();
+        g.update(
+            FrameInput {
+                upgrade: None,
+                enter: false,
+                escape: false,
+                dash: true,
+                movement: Vec2::X,
+            },
+            0.14,
+            arena,
+        );
+        let upgraded_dash_dist = g.player_position().x - before_upgraded.x;
+        assert!(upgraded_dash_dist > base_dash_dist);
+    }
+
+    #[test]
+    fn extra_dash_uses_no_weapon_slot_and_caps_at_four() {
+        let mut g = Game::default();
+        g.pending_upgrades = 10;
+        g.screen = Screen::UpgradeSelection;
+        for id in [0, 1, 8] {
+            g.choose_upgrade(Upgrade::PalouseAbility(id));
+        }
+        assert_eq!(g.palouse_ability_count(), 3);
+        for _ in 0..5 {
+            g.choose_upgrade(Upgrade::ExtraDash);
+        }
+        assert_eq!(g.dash_status().1, 4);
+        assert_eq!(g.palouse_ability_count(), 3);
+        assert_eq!(g.pending_upgrades(), 4);
+    }
+
+    #[test]
+    fn movement_upgrades_scale_zoom_logarithmically_and_hit_flashes_for_one_second() {
+        let mut g = Game::default();
+        let arena = Vec2::splat(80.0);
+        g.update(START, 0.0, arena);
+        let z0 = g.camera_zoom_scale();
+        g.pending_upgrades = 2;
+        g.choose_upgrade(Upgrade::MovementSpeed);
+        let z1 = g.camera_zoom_scale();
+        g.choose_upgrade(Upgrade::MovementSpeed);
+        let z2 = g.camera_zoom_scale();
+        assert!(z1 > z0 && z2 > z1);
+        assert!((z2 - z1) < (z1 - z0));
+
+        g.update(
+            FrameInput {
+                upgrade: None,
+                enter: false,
+                escape: false,
+                dash: false,
+                movement: Vec2::ZERO,
+            },
+            2.0,
+            arena,
+        );
+        assert_eq!(g.damage_flash_alpha(), 1.0);
+        assert!(g.drain_sfx().contains(&audio::Sfx::PlayerHit));
+        g.enemies = EnemyField::default();
+        g.update(
+            FrameInput {
+                upgrade: None,
+                enter: false,
+                escape: false,
+                dash: false,
+                movement: Vec2::ZERO,
+            },
+            0.5,
+            arena,
+        );
+        assert!((g.damage_flash_alpha() - 0.5).abs() < 0.001);
+        g.update(
+            FrameInput {
+                upgrade: None,
+                enter: false,
+                escape: false,
+                dash: false,
+                movement: Vec2::ZERO,
+            },
+            0.6,
+            arena,
+        );
+        assert_eq!(g.damage_flash_alpha(), 0.0);
+    }
 }

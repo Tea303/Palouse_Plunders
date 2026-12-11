@@ -851,10 +851,9 @@ pub fn draw(game: &Game, world: &WorldMap) {
             draw_palouse_menu(game, world);
         }
         Screen::Playing | Screen::GameOver => {
-            let view = world.follow_rect(
-                game.player_position(),
-                vec2(screen_width(), screen_height()),
-            );
+            let view_size = (vec2(screen_width(), screen_height()) * game.camera_zoom_scale())
+                .min(world.size());
+            let view = world.follow_rect(game.player_position(), view_size);
             let mut camera = Camera2D::from_display_rect(view);
             camera.zoom.y = camera.zoom.y.abs();
             camera.target += game.shake_offset();
@@ -1055,13 +1054,16 @@ pub fn draw(game: &Game, world: &WorldMap) {
                     stage_color(215, 180, 147),
                 );
             }
-            let player_color = if game.player_touching_enemy() {
+            let player_color = if game.is_dashing() {
+                WHITE
+            } else if game.player_touching_enemy() {
                 RED
             } else {
                 SKYBLUE
             };
             if game.screen() != Screen::GameOver {
                 draw_player_character(game, player, player_color);
+                draw_dash_ring(player, game.dash_status(), game.is_dashing());
             }
             for number in game.damage_numbers() {
                 let opacity =
@@ -1095,6 +1097,7 @@ pub fn draw(game: &Game, world: &WorldMap) {
                 return;
             }
             draw_damage_edges(game);
+            draw_damage_flash(game.damage_flash_alpha());
             draw_health_locator(game, &camera);
             draw_equipped_icons(game);
             let fps = format!("{} FPS", get_fps());
@@ -1236,7 +1239,7 @@ pub fn draw(game: &Game, world: &WorldMap) {
                 }
             }
             centered(
-                "WASD / Arrows: Move   |   Esc: Pause",
+                "WASD / Arrows: Move   |   Space: Dash   |   Esc: Pause",
                 screen_height() - 18.0,
                 20,
                 LIGHTGRAY,
@@ -2131,6 +2134,89 @@ fn centered(text: &str, y: f32, size: u16, color: Color) {
             },
         );
     });
+}
+
+fn draw_ring_arc(center: Vec2, radius: f32, start: f32, end: f32, thickness: f32, color: Color) {
+    let span = end - start;
+    if span <= 0.001 {
+        return;
+    }
+    let steps = (span * 12.0).ceil().max(4.0) as usize;
+    let mut prev = center + fx_dir(start) * radius;
+    for i in 1..=steps {
+        let a = start + span * (i as f32 / steps as f32);
+        let next = center + fx_dir(a) * radius;
+        draw_line(prev.x, prev.y, next.x, next.y, thickness, color);
+        prev = next;
+    }
+}
+
+fn draw_dash_ring(center: Vec2, status: ([bool; 4], u8, Option<usize>, f32), is_dashing: bool) {
+    let (slots, max_dashes, charging_slot, progress) = status;
+    if max_dashes == 0 {
+        return;
+    }
+    let radius = PLAYER_RADIUS + 7.5;
+    let sector = std::f32::consts::TAU / f32::from(max_dashes);
+    let gap = if max_dashes == 1 { 0.0 } else { 0.18 };
+    let offset = -std::f32::consts::FRAC_PI_2;
+    let track = Color::new(0.10, 0.12, 0.14, 0.55);
+    let ready = if is_dashing {
+        Color::new(1.0, 1.0, 1.0, 0.95)
+    } else {
+        Color::new(1.0, 0.82, 0.22, 0.95)
+    };
+    let charging = Color::new(1.0, 0.58, 0.15, 0.65);
+    for i in 0..usize::from(max_dashes) {
+        let a0 = offset + i as f32 * sector + gap * 0.5;
+        let a1 = offset + (i + 1) as f32 * sector - gap * 0.5;
+        draw_ring_arc(center, radius, a0, a1, 2.6, track);
+        if slots[i] {
+            draw_ring_arc(center, radius, a0, a1, 3.0, ready);
+        } else if charging_slot == Some(i) && progress > 0.0 {
+            let fill_end = a0 + (a1 - a0) * progress;
+            draw_ring_arc(center, radius, a0, fill_end, 2.8, charging);
+        }
+    }
+}
+
+fn draw_damage_flash(alpha: f32) {
+    if alpha <= 0.001 {
+        return;
+    }
+    // Slight curve so the hit punches immediately and fades smoothly over 1s.
+    let fade = alpha * alpha.sqrt();
+    let w = screen_width();
+    let h = screen_height();
+
+    // Subtle full-screen crimson wash
+    draw_rectangle(0.0, 0.0, w, h, Color::new(0.75, 0.04, 0.06, 0.22 * fade));
+
+    // Layered border vignette for a stronger blood-edge feel
+    let layers = 6;
+    let max_thickness = w.min(h) * 0.14;
+    for i in 0..layers {
+        let t = (i + 1) as f32 / layers as f32;
+        let thickness = max_thickness * t;
+        let layer_alpha = 0.075 * (1.0 - t * 0.65) * fade;
+        let color = Color::new(0.68, 0.02, 0.05, layer_alpha);
+        draw_rectangle(0.0, 0.0, w, thickness, color);
+        draw_rectangle(0.0, h - thickness, w, thickness, color);
+        draw_rectangle(
+            0.0,
+            thickness,
+            thickness,
+            (h - thickness * 2.0).max(0.0),
+            color,
+        );
+        draw_rectangle(
+            w - thickness,
+            thickness,
+            thickness,
+            (h - thickness * 2.0).max(0.0),
+            color,
+        );
+    }
 }
 
 fn draw_campus_hostile_projectile(shot: &crate::game::enemy_attacks::HostileShot, time: f32) {
@@ -3834,7 +3920,7 @@ fn palouse_upgrade_panel(game: &Game) {
     use crate::game::arsenal::PALOUSE_ABILITIES;
     let (x, top, w, scale, gap) = palouse_upgrade_geometry();
     let load = game.palouse_loadout();
-    let cw = (w - 3. * gap) / 4.;
+    let cw = (w - 4. * gap) / 5.;
     let ch = 78. * scale;
     let panel = Color::new(0.06, 0.10, 0.15, 0.96);
     let dim = stage_color(143, 155, 163);
@@ -3854,11 +3940,13 @@ fn palouse_upgrade_panel(game: &Game) {
         game.pending_upgrades()
     );
     draw_text(&count, x, top + 51. * scale, 18. * scale, WHITE);
+    let (_, max_dashes, _, _) = game.dash_status();
     let stats = [
         format!("1  Damage  {}/3", game.damage_upgrades()),
-        format!("2  Base fire rate  {}/3", game.attack_speed_upgrades()),
+        format!("2  Fire rate  {}/3", game.attack_speed_upgrades()),
         format!("3  Move speed  {}/3", game.palouse_movement_upgrades()),
         format!("R  Regen  {}/3", game.regeneration_level()),
+        format!("F  Extra dash  {}/4", max_dashes),
     ];
     for (i, s) in stats.iter().enumerate() {
         let xx = x + i as f32 * (cw + gap);
@@ -3868,6 +3956,7 @@ fn palouse_upgrade_panel(game: &Game) {
             game.attack_speed_upgrades() >= 3,
             game.palouse_movement_capped(),
             game.regeneration_level() >= 3,
+            max_dashes >= 4,
         ][i];
         draw_rectangle(
             r.x,
@@ -3886,7 +3975,7 @@ fn palouse_upgrade_panel(game: &Game) {
             s,
             xx + 8. * scale,
             top + 90. * scale,
-            18. * scale,
+            16.5 * scale,
             if capped { dim } else { WHITE },
             false,
         );
@@ -4660,12 +4749,13 @@ pub fn palouse_upgrade_click(game: &Game) -> Option<crate::game::Upgrade> {
         return None;
     }
     let (x, top, w, scale, gap) = palouse_upgrade_geometry();
-    let cw = (w - 3. * gap) / 4.;
+    let cw = (w - 4. * gap) / 5.;
     for (i, u) in [
         Upgrade::Damage,
         Upgrade::AttackSpeed,
         Upgrade::MovementSpeed,
         Upgrade::Regeneration,
+        Upgrade::ExtraDash,
     ]
     .into_iter()
     .enumerate()
@@ -6707,7 +6797,7 @@ fn draw_player_character(game: &Game, p: Vec2, feedback: Color) {
         }
     }
     draw_rectangle(q.x - 7., q.y - 12., 14., 2.5, stage_color(239, 209, 157));
-    if game.player_touching_enemy() {
+    if game.is_dashing() || game.player_touching_enemy() {
         draw_circle_lines(p.x, p.y, PLAYER_RADIUS + 4., 2., feedback);
     }
 }

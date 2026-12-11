@@ -8,22 +8,27 @@ const PLAYER: Vec2 = Vec2::new(1600.0, 1200.0);
 
 fn make_enemies(count: usize) -> Vec<Box<dyn Enemy>> {
     let stage = crate::game::stage::Stage::Campus;
-    (0..count).map(|i| {
-        let kind = stage.regular(10, i);
-        let (health, speed) = kind.stats();
-        let angle = i as f32 * 2.399963;
-        let radius = 420.0 + (i % 120) as f32 * 3.0;
-        let pos = PLAYER + vec2(angle.cos(), angle.sin()) * radius;
-        let mut enemy = WaveEnemy::new(kind, pos, health, speed);
-        enemy.identity = i + 1;
-        Box::new(enemy) as Box<dyn Enemy>
-    }).collect()
+    (0..count)
+        .map(|i| {
+            let kind = stage.regular(10, i);
+            let (health, speed) = kind.stats();
+            let angle = i as f32 * 2.399963;
+            let radius = 420.0 + (i % 120) as f32 * 3.0;
+            let pos = PLAYER + vec2(angle.cos(), angle.sin()) * radius;
+            let mut enemy = WaveEnemy::new(kind, pos, health, speed);
+            enemy.identity = i + 1;
+            Box::new(enemy) as Box<dyn Enemy>
+        })
+        .collect()
 }
 
 // Same per-enemy combat call, local buffers and ordered reduction as PR #82.
 // Old hostile-shot advancement, spawning, rendering and audio are deliberately excluded.
-fn sample(count: usize, parallel: bool, scenery: &[crate::game::environment::Scenery])
-    -> (f64, Vec<Vec2>, usize, u64) {
+fn sample(
+    count: usize,
+    parallel: bool,
+    scenery: &[crate::game::environment::Scenery],
+) -> (f64, Vec<Vec2>, usize, u64) {
     let mut enemies = make_enemies(count);
     let mut total_shots = 0;
     let mut total_damage = 0u64;
@@ -48,7 +53,9 @@ fn sample(count: usize, parallel: bool, scenery: &[crate::game::environment::Sce
                     combined_shots.push(shot);
                 }
             }
-            if let Some(hit) = hit { record_hit(&mut combined_hit, hit); }
+            if let Some(hit) = hit {
+                record_hit(&mut combined_hit, hit);
+            }
         }
         total_shots += combined_shots.len();
         total_damage += combined_hit.map_or(0, |hit| u64::from(hit.damage));
@@ -81,7 +88,10 @@ fn benchmark_enemy_processing() {
         let mut par = Vec::new();
         for i in 0..SAMPLES {
             let (a, b) = if i % 2 == 0 {
-                (sample(count, false, &scenery), sample(count, true, &scenery))
+                (
+                    sample(count, false, &scenery),
+                    sample(count, true, &scenery),
+                )
             } else {
                 let b = sample(count, true, &scenery);
                 let a = sample(count, false, &scenery);
@@ -100,6 +110,9 @@ fn benchmark_enemy_processing() {
         let p50 = percentile(&mut par, 0.50);
         let s95 = percentile(&mut seq, 0.95);
         let p95 = percentile(&mut par, 0.95);
-        println!("PALOUSE_BENCH_RESULT,{count},{s50:.9},{p50:.9},{s95:.9},{p95:.9},{:.9}", s50 / p50);
+        println!(
+            "PALOUSE_BENCH_RESULT,{count},{s50:.9},{p50:.9},{s95:.9},{p95:.9},{:.9}",
+            s50 / p50
+        );
     }
 }
