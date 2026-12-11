@@ -39,6 +39,6 @@ disappears and the **Defeated** counter increases.
 
 ## Web-site Demo
 
-# Audio/Dash impl Version (Yuta's Branch)
+### Audio/Dash impl Version (Yuta's Branch)
 https://tea303.github.io/Palouse_Plunders/
 Planned to merge this into Michael's version with substantial upgrades
