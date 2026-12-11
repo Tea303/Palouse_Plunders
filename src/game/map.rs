@@ -18,7 +18,7 @@ impl Default for WorldMap {
 impl WorldMap {
     pub fn new(stage: super::stage::Stage) -> Self {
         Self {
-            size: Vec2::new(3200.0, 2400.0),
+            size: Vec2::new(3200.0, 2400.0) * stage.layout_scale(),
             stage,
         }
     }
@@ -26,7 +26,14 @@ impl WorldMap {
         self.stage
     }
     pub fn obstacles(&self) -> Vec<super::environment::Scenery> {
-        self.stage.obstacles()
+        self.stage.obstacles_for_size(self.size)
+    }
+    pub fn layout_scale(&self) -> f32 {
+        if self.stage == super::stage::Stage::Fields {
+            1.
+        } else {
+            self.size.x / 3200.
+        }
     }
     pub fn size(&self) -> Vec2 {
         self.size

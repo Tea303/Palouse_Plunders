@@ -25,27 +25,43 @@ impl Projectile {
 
     /// Returns whether to keep the projectile and whether it defeated an enemy.
     pub fn update(&mut self, dt: f32, arena_size: Vec2, enemies: &mut EnemyField) -> (bool, bool) {
-        let travel_time = dt.min(self.time_left);
-        self.time_left -= travel_time;
-        let step_count =
-            ((travel_time * self.velocity.length() / Self::RADIUS).ceil() as usize).max(1);
-        let step = self.velocity * (travel_time / step_count as f32);
-
-        for _ in 0..step_count {
-            self.position += step;
+        self.update_with_cover(dt, arena_size, enemies, &[])
+    }
+    pub(super) fn update_with_cover(
+        &mut self,
+        dt: f32,
+        arena_size: Vec2,
+        enemies: &mut EnemyField,
+        scenery: &[super::environment::Scenery],
+    ) -> (bool, bool) {
+        let travel = dt.max(0.).min(self.time_left);
+        let start = self.time_left;
+        self.time_left = (start - travel).max(0.);
+        let scale = 0.35 + 0.65 * (start + self.time_left) / (2. * Self::LIFETIME);
+        let delta = self.velocity * travel * scale;
+        let steps = (delta.length() / Self::RADIUS).ceil().max(1.) as usize;
+        let step = delta / steps as f32;
+        for _ in 0..steps {
+            let before = self.position;
+            let next = before + step;
+            if super::collision::blocked_segment(before, next, Self::RADIUS, scenery) {
+                return (false, false);
+            }
+            self.position = next;
             let margin = Vec2::splat(Self::RADIUS);
-            if !self.position.cmpge(-margin).all()
-                || !self.position.cmple(arena_size + margin).all()
-            {
+            if !next.cmpge(-margin).all() || !next.cmple(arena_size + margin).all() {
+                return (false, false);
+            }
+            if enemies.intercept(next, Self::RADIUS) {
                 return (false, false);
             }
             if let ProjectileImpact::Hit { defeated } =
-                enemies.hit_projectile(self.position, Self::RADIUS, self.damage)
+                enemies.hit_projectile(next, Self::RADIUS, self.damage)
             {
                 return (false, defeated);
             }
         }
-        (self.time_left > 0.0, false)
+        (self.time_left > 0., false)
     }
 }
 
@@ -60,7 +76,7 @@ mod tests {
         let mut enemies = EnemyField::default();
         let arena = Vec2::splat(300.0);
         assert_eq!(shot.update(0.25, arena, &mut enemies), (true, false));
-        assert!(shot.position.distance(Vec2::new(195.0, 100.0)) < 0.01);
+        assert!(shot.position.distance(Vec2::new(191.140625, 100.0)) < 0.01);
         assert_eq!(shot.update(0.5, arena, &mut enemies), (false, false));
     }
 
@@ -73,6 +89,6 @@ mod tests {
             shot.update(3.0, Vec2::splat(2000.0), &mut enemies),
             (false, false)
         );
-        assert!((shot.position.x - 760.0).abs() < 0.01);
+        assert!((shot.position.x - 513.0).abs() < 0.01);
     }
 }

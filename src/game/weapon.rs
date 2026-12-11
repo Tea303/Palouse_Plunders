@@ -59,7 +59,7 @@ impl Weapon {
             .map(|(position, _)| position)
     }
 
-    fn try_fire(&mut self, origin: Vec2, target: Vec2) -> Option<Projectile> {
+    pub(super) fn try_fire(&mut self, origin: Vec2, target: Vec2) -> Option<Projectile> {
         if self.cooldown > 0.0 {
             return None;
         }

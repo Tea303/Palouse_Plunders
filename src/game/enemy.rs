@@ -1,9 +1,5 @@
-use std::process;
 #[cfg(not(target_arch = "wasm32"))]
 use rayon::prelude::*;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
-
 use macroquad::prelude::{Vec2, vec2};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -193,8 +189,6 @@ impl Health {
     }
 }
 
-use crate::game::projectile;
-
 use super::enemy_attacks::{AttackCue, Brain, EnemyHit, HostileShot, record_hit, MAX_SHOTS};
 
 #[derive(Debug, Clone, Copy)]
@@ -229,6 +223,31 @@ impl DamageNumber {
 }
 
 pub trait Enemy: std::fmt::Debug + Send {
+    fn palouse_stun(&mut self, _duration: f32) {}
+    fn palouse_stunned(&self) -> bool {
+        false
+    }
+    fn palouse_goo(&mut self, _duration: f32) {}
+    fn palouse_gooed(&self) -> bool {
+        false
+    }
+    fn palouse_heading(&self) -> Vec2 {
+        Vec2::X
+    }
+
+    fn palouse_takeoff(&self) -> Option<(Vec2, f32)> {
+        None
+    }
+
+    fn palouse_slow(&mut self, _factor: f32, _duration: f32) {}
+    fn palouse_slowed(&self) -> bool {
+        false
+    }
+
+    fn palouse_impact(&self) -> Option<(Vec2, f32, f32)> {
+        None
+    }
+
     fn throw_pose(&self) -> Option<(Vec2, f32, super::enemy_attacks::ShotKind)> {
         None
     }
@@ -382,6 +401,13 @@ impl Enemy for Jackrabbit {
 
 #[derive(Debug)]
 struct WaveEnemy {
+    palouse_stun_left: f32,
+    palouse_goo_left: f32,
+    palouse_heading: Vec2,
+
+    palouse_slow_factor: f32,
+    palouse_slow_left: f32,
+
     spawn_wave: u32,
     kind: EnemyKind,
     position: Vec2,
@@ -396,6 +422,13 @@ struct WaveEnemy {
 impl WaveEnemy {
     fn new(kind: EnemyKind, position: Vec2, health: u16, speed: f32) -> Self {
         Self {
+            palouse_stun_left: 0.,
+            palouse_goo_left: 0.,
+            palouse_heading: Vec2::X,
+
+            palouse_slow_factor: 1.0,
+            palouse_slow_left: 0.0,
+
             kind,
             spawn_wave: 1,
             position,
@@ -410,6 +443,51 @@ impl WaveEnemy {
 }
 
 impl Enemy for WaveEnemy {
+    fn palouse_stun(&mut self, duration: f32) {
+        if self.kind.is_boss() {
+            self.palouse_slow(0.8, duration);
+        } else {
+            self.palouse_stun_left = self.palouse_stun_left.max(duration);
+        }
+    }
+    fn palouse_stunned(&self) -> bool {
+        self.palouse_stun_left > 0.
+    }
+    fn palouse_goo(&mut self, duration: f32) {
+        self.palouse_goo_left = self.palouse_goo_left.max(duration);
+    }
+    fn palouse_gooed(&self) -> bool {
+        self.palouse_goo_left > 0.
+    }
+    fn palouse_heading(&self) -> Vec2 {
+        self.palouse_heading
+    }
+
+    fn palouse_takeoff(&self) -> Option<(Vec2, f32)> {
+        self.brain.palouse_takeoff()
+    }
+
+    fn palouse_slow(&mut self, factor: f32, duration: f32) {
+        let factor = if self.kind.is_boss() {
+            0.20 + 0.80 * factor.clamp(0., 1.)
+        } else {
+            factor.clamp(0., 1.)
+        };
+        self.palouse_slow_factor = if self.palouse_slow_left > 0.0 {
+            self.palouse_slow_factor.min(factor)
+        } else {
+            factor
+        };
+        self.palouse_slow_left = self.palouse_slow_left.max(duration);
+    }
+    fn palouse_slowed(&self) -> bool {
+        self.palouse_slow_left > 0.0
+    }
+
+    fn palouse_impact(&self) -> Option<(Vec2, f32, f32)> {
+        self.brain.palouse_impact()
+    }
+
     fn throw_pose(&self) -> Option<(Vec2, f32, super::enemy_attacks::ShotKind)> {
         self.brain.throw_pose(self.position)
     }
@@ -438,6 +516,13 @@ impl Enemy for WaveEnemy {
         hit: &mut Option<EnemyHit>,
     ) {
         let before = self.position;
+        let stunned = self.palouse_stun_left.min(seconds.max(0.));
+        self.palouse_stun_left = (self.palouse_stun_left - seconds.max(0.)).max(0.);
+        self.palouse_goo_left = (self.palouse_goo_left - seconds.max(0.)).max(0.);
+        let slowed = self.palouse_slow_left.min(seconds.max(0.0));
+        self.palouse_slow_left = (self.palouse_slow_left - seconds.max(0.0)).max(0.0);
+        let seconds = seconds - slowed * (1.0 - self.palouse_slow_factor);
+        let seconds = (seconds - stunned).max(0.);
         self.brain.step(
             self.kind,
             &mut self.position,
@@ -450,6 +535,9 @@ impl Enemy for WaveEnemy {
             hit,
         );
         let travel = self.position - before;
+        if travel.length_squared() > 0.0001 {
+            self.palouse_heading = travel.normalize_or_zero();
+        }
         self.visual.moving = travel.length_squared() > 0.0001;
         if travel.x.abs() > 0.02 {
             self.visual.facing = travel.x.signum();
@@ -489,7 +577,7 @@ impl Enemy for WaveEnemy {
 }
 
 const SPAWN_PADDING: f32 = 18.0;
-const MAX_ENEMIES: usize = 10_000;
+const MAX_ENEMIES: usize = 120;
 const WAVE_SECONDS: f64 = 60.0;
 pub const RUN_SECONDS: f64 = 600.0;
 
@@ -502,9 +590,8 @@ fn spawn_interval(elapsed: f64) -> f64 {
         1 => 1.0,
         2 => 0.75,
         3..=5 => 0.5,
-        5..=9 => 0.375,
-        7 => 0.25,
-        _ => 0.001,
+        6..=9 => 0.375,
+        _ => 0.25,
     }
 }
 
@@ -534,6 +621,17 @@ fn regular_kind(elapsed: f64, n: usize) -> EnemyKind {
 
 #[derive(Debug)]
 pub struct EnemyField {
+    run_seconds: f64,
+    extended_run: bool,
+    poofs: Vec<(Vec2, f32)>,
+    healing_ids: Vec<usize>,
+    healing_drops: Vec<Vec2>,
+    healing_cooldown: f32,
+    global_magnet: bool,
+
+    palouse_pending_bosses: std::collections::VecDeque<(Vec2, u32)>,
+    palouse_requested_bosses: Vec<u32>,
+
     active: Vec<Box<dyn Enemy>>,
     experience_gems: Vec<ExperienceGem>,
     elapsed: f64,
@@ -550,6 +648,17 @@ pub struct EnemyField {
 impl Default for EnemyField {
     fn default() -> Self {
         Self {
+            run_seconds: RUN_SECONDS,
+            extended_run: false,
+            poofs: Vec::new(),
+            healing_ids: Vec::new(),
+            healing_drops: Vec::new(),
+            healing_cooldown: 0.,
+            global_magnet: false,
+
+            palouse_pending_bosses: std::collections::VecDeque::new(),
+            palouse_requested_bosses: Vec::new(),
+
             active: Vec::new(),
             experience_gems: Vec::new(),
             elapsed: 0.0,
@@ -566,12 +675,150 @@ impl Default for EnemyField {
 }
 
 impl EnemyField {
+    pub(super) fn drain_sfx(&mut self) -> Vec<super::audio::Sfx> {
+        std::mem::take(&mut self.pending_sfx)
+    }
+    pub(super) fn run_seconds(&self) -> f64 {
+        self.run_seconds
+    }
+    pub(super) fn set_run_minutes(&mut self, minutes: u32) {
+        if matches!(minutes, 5 | 10 | 15) {
+            self.run_seconds = minutes as f64 * 60.;
+            self.extended_run = false;
+        }
+    }
+    pub(super) fn selected_minutes(&self) -> u32 {
+        if self.extended_run {
+            5
+        } else {
+            (self.run_seconds / 60.) as u32
+        }
+    }
+    pub(super) fn can_extend(&self) -> bool {
+        !self.extended_run && self.run_seconds == 300. && self.victory_ready()
+    }
+    pub(super) fn extend_five(&mut self) -> bool {
+        if !self.can_extend() {
+            return false;
+        }
+        self.run_seconds = 600.;
+        self.extended_run = true;
+        self.palouse_requested_bosses.clear();
+        self.next_spawn = self.elapsed + spawn_interval(self.elapsed);
+        self.hostile_shots.clear();
+        self.pending_hit = None;
+        true
+    }
+    pub(super) fn healing_enemy(&self, id: usize) -> bool {
+        self.healing_ids.contains(&id)
+    }
+    pub(super) fn take_healing_drops(&mut self) -> Vec<Vec2> {
+        std::mem::take(&mut self.healing_drops)
+    }
+    pub(super) fn mark_healing_enemies(&mut self, dt: f32) {
+        self.healing_ids
+            .retain(|id| self.active.iter().any(|e| e.identity() == *id));
+        self.healing_cooldown = (self.healing_cooldown - dt.max(0.)).max(0.);
+        if self.stage.is_none() || self.healing_cooldown > 0. || self.elapsed >= self.run_seconds {
+            return;
+        }
+        let mut choices: Vec<_> = self
+            .active
+            .iter()
+            .filter(|e| !e.kind().is_boss() && !self.healing_ids.contains(&e.identity()))
+            .map(|e| e.identity())
+            .collect();
+        while self.healing_ids.len() < 2 && !choices.is_empty() {
+            let i = macroquad::rand::gen_range(0, choices.len());
+            self.healing_ids.push(choices.swap_remove(i));
+        }
+    }
+    pub(super) fn magnet_pending(&self) -> bool {
+        self.global_magnet && !self.experience_gems.is_empty()
+    }
+    pub(super) fn pending_bosses(&self) -> usize {
+        self.palouse_pending_bosses.len()
+    }
+    pub(super) fn poofs(&self) -> &[(Vec2, f32)] {
+        &self.poofs
+    }
+    pub(super) fn add_poof(&mut self, p: Vec2) {
+        if self.poofs.len() >= 160 {
+            self.poofs.remove(0);
+        }
+        self.poofs.push((p, 0.34));
+    }
+    pub(super) fn intercept(&mut self, p: Vec2, radius: f32) -> bool {
+        if let Some(i) = self
+            .hostile_shots
+            .iter()
+            .position(|s| s.position.distance(p) <= s.radius() + radius)
+        {
+            let s = self.hostile_shots.swap_remove(i);
+            self.add_poof(s.position);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(super) fn palouse_ability_area(
+        &mut self,
+        origin: Vec2,
+        radius: f32,
+        damage: u16,
+        slow: f32,
+        duration: f32,
+        stun: f32,
+        goo: bool,
+        scenery: &[super::environment::Scenery],
+    ) -> u32 {
+        let mut kills = 0;
+        for index in (0..self.active.len()).rev() {
+            let enemy = &mut self.active[index];
+            let p = enemy.position();
+            if p.distance(origin) > radius + enemy.kind().radius()
+                || super::collision::blocked_segment(origin, p, 0., scenery)
+            {
+                continue;
+            }
+            if duration > 0. && slow < 1. {
+                enemy.palouse_slow(slow, duration);
+            }
+            if stun > 0. {
+                enemy.palouse_stun(stun);
+            }
+            if goo {
+                enemy.palouse_goo(duration);
+            }
+            if damage > 0 {
+                kills += u32::from(self.damage_enemy(index, damage));
+            }
+        }
+        kills
+    }
+
+    pub(super) fn palouse_slow_area(
+        &mut self,
+        origin: Vec2,
+        radius: f32,
+        factor: f32,
+        duration: f32,
+    ) {
+        for enemy in &mut self.active {
+            if enemy.position().distance(origin) <= radius + enemy.kind().radius() {
+                enemy.palouse_slow(factor, duration);
+            }
+        }
+    }
+
     pub(super) fn elapsed(&self) -> f32 {
         self.elapsed as f32
     }
 
     pub(super) fn wave(&self) -> u32 {
-        wave_number(self.elapsed)
+        ((self.elapsed / WAVE_SECONDS).floor() as u32 + 1)
+            .min((self.run_seconds / WAVE_SECONDS) as u32)
     }
 
     pub(super) fn bosses_alive(&self) -> usize {
@@ -582,7 +829,13 @@ impl EnemyField {
     }
 
     pub(super) fn victory_ready(&self) -> bool {
-        self.elapsed >= RUN_SECONDS && self.bosses_alive() == 0
+        if !self.palouse_pending_bosses.is_empty() || !self.active.is_empty() {
+            return false;
+        }
+
+        self.elapsed >= self.run_seconds
+            && self.bosses_alive() == 0
+            && self.palouse_requested_bosses.len() == 3
     }
 
     pub fn hostile_shots(&self) -> &[HostileShot] {
@@ -593,9 +846,6 @@ impl EnemyField {
     }
     pub fn damage_numbers(&self) -> &[DamageNumber] {
         &self.damage_numbers
-    }
-    pub(super) fn drain_sfx(&mut self) -> Vec<super::audio::Sfx> {
-        std::mem::take(&mut self.pending_sfx)
     }
     pub(super) fn tick_damage_numbers(&mut self, dt: f32) {
         let dt = dt.max(0.0);
@@ -663,6 +913,9 @@ impl EnemyField {
     }
 
     pub(super) fn age_experience(&mut self, dt: f32) {
+        if self.global_magnet {
+            return;
+        }
         let dt = dt.max(0.0);
         for gem in &mut self.experience_gems {
             gem.remaining -= dt;
@@ -672,11 +925,15 @@ impl EnemyField {
     pub(super) fn attract_experience(&mut self, position: Vec2, seconds: f32) {
         const MAGNET_RADIUS: f32 = 55.0;
         const MAGNET_SPEED: f32 = 260.0;
-        let max_step = MAGNET_SPEED * seconds.max(0.0);
+        let max_step = (if self.global_magnet {
+            1250.
+        } else {
+            MAGNET_SPEED
+        }) * seconds.max(0.0);
         for gem in &mut self.experience_gems {
             let offset = position - gem.position;
             let distance = offset.length();
-            if distance > 0.0 && distance <= MAGNET_RADIUS {
+            if distance > 0.0 && (self.global_magnet || distance <= MAGNET_RADIUS) {
                 gem.position += offset * (max_step.min(distance) / distance);
             }
         }
@@ -688,17 +945,19 @@ impl EnemyField {
         self.experience_gems.retain(|gem| {
             if position.distance_squared(gem.position) <= reach * reach {
                 collected = collected.saturating_add(gem.value);
-                let sfx = match gem.value {
+                self.pending_sfx.push(match gem.value {
                     0..=3 => super::audio::Sfx::XpSmall,
                     4..=10 => super::audio::Sfx::XpMedium,
                     _ => super::audio::Sfx::XpLarge,
-                };
-                self.pending_sfx.push(sfx);
+                });
                 false
             } else {
                 true
             }
         });
+        if self.experience_gems.is_empty() {
+            self.global_magnet = false;
+        }
         collected
     }
 
@@ -744,10 +1003,17 @@ impl EnemyField {
     }
 
     /// Damages the indexed enemy and removes it if its health reaches zero.
+    pub(super) fn companion_strike(&mut self, id: usize, amount: u16) -> u32 {
+        if let Some(i) = self.active.iter().position(|e| e.identity() == id) {
+            u32::from(self.damage_enemy(i, amount))
+        } else {
+            0
+        }
+    }
     fn damage_enemy(&mut self, index: usize, amount: u16) -> bool {
         let enemy = &mut self.active[index];
         let kind = enemy.kind();
-        let boss = enemy.kind().is_boss();
+        let boss = kind.is_boss();
         // Armor is rounded up so low-level weapons always make progress.
         let effective = if boss {
             ((u32::from(amount) * 3 + 3) / 4) as u16
@@ -771,13 +1037,22 @@ impl EnemyField {
                 remaining: DamageNumber::DURATION,
                 boss,
             });
-            if defeated {
-                self.pending_sfx.push(super::audio::Sfx::EnemyDeath);
+            self.pending_sfx.push(if defeated {
+                super::audio::Sfx::EnemyDeath
             } else {
-                self.pending_sfx.push(super::audio::Sfx::EnemyHit(kind));
-            }
+                super::audio::Sfx::EnemyHit(kind)
+            });
         }
         if defeated {
+            let id = enemy.identity();
+            if let Some(i) = self.healing_ids.iter().position(|x| *x == id) {
+                self.healing_ids.swap_remove(i);
+                self.healing_drops.push(position);
+                self.healing_cooldown = 25.;
+            }
+            if boss && self.stage.is_some() {
+                self.global_magnet = true;
+            }
             self.active.remove(index);
             self.experience_gems
                 .push(ExperienceGem::new(position, value));
@@ -798,11 +1073,33 @@ impl EnemyField {
         scenery: &[super::environment::Scenery],
     ) {
         self.spawn_focus = player_position;
+        self.palouse_release_next_boss();
+        let dt = seconds.max(0.0);
+        for (_, left) in &mut self.poofs {
+            *left -= dt;
+        }
+        self.poofs.retain(|(_, left)| *left > 0.0);
         let clock_rate = if self.stage.is_some() { 1.10 } else { 1.0 };
-        let end = self.elapsed + f64::from(seconds.max(0.0)) * clock_rate;
+        let raw_end = self.elapsed + f64::from(dt) * clock_rate;
+        let end = raw_end.min(self.run_seconds);
+        // Milestones scale with the selected duration, but retain the boss roster IDs.
+        let start = if self.extended_run { 300. } else { 0. };
+        let duration = self.run_seconds - start;
+        let schedule = [
+            (start + duration * 0.30, 3u32),
+            (start + duration * 0.60, 6u32),
+            (self.run_seconds, 10u32),
+        ];
         while self.elapsed < end {
             let boundary = ((self.elapsed / WAVE_SECONDS).floor() + 1.0) * WAVE_SECONDS;
-            let next = end.min(self.next_spawn).min(boundary);
+            let boss_at = schedule
+                .iter()
+                .filter(|(at, id)| {
+                    *at > self.elapsed && !self.palouse_requested_bosses.contains(id)
+                })
+                .map(|(at, _)| *at)
+                .fold(f64::INFINITY, f64::min);
+            let next = end.min(self.next_spawn).min(boundary).min(boss_at);
             self.advance_all(
                 player_position,
                 ((next - self.elapsed) / clock_rate) as f32,
@@ -811,18 +1108,41 @@ impl EnemyField {
             self.elapsed = next;
             if next == self.next_spawn {
                 let regular = self.active.len() - self.bosses_alive();
-                if regular < MAX_ENEMIES {
+                if next < self.run_seconds && regular < MAX_ENEMIES {
                     self.spawn(arena_size);
                 }
                 self.next_spawn = next + spawn_interval(next);
             }
-            if next == boundary {
-                let minute = (next / WAVE_SECONDS) as u32;
-                if matches!(minute, 3 | 6 | 10) {
-                    self.spawn_boss(arena_size, minute);
+            for (at, id) in schedule {
+                if next >= at && !self.palouse_requested_bosses.contains(&id) {
+                    self.spawn_boss(arena_size, id);
                 }
             }
         }
+        if raw_end > self.run_seconds {
+            self.advance_all(
+                player_position,
+                ((raw_end - self.run_seconds) / clock_rate) as f32,
+                scenery,
+            );
+        }
+    }
+
+    // Presentation-only simulation after death: no spawning, timer, XP, or damage accounting.
+    pub(super) fn death_background(
+        &mut self,
+        dt: f32,
+        player: Vec2,
+        scenery: &[super::environment::Scenery],
+    ) {
+        let dt = dt.clamp(0., 0.05);
+        self.advance_all(player, dt, scenery);
+        self.pending_hit = None;
+        for (_, left) in &mut self.poofs {
+            *left -= dt;
+        }
+        self.poofs.retain(|(_, left)| *left > 0.);
+        self.tick_damage_numbers(dt);
     }
 
     fn advance_all(
@@ -836,59 +1156,48 @@ impl EnemyField {
         while remaining > 0.00001 {
             let dt = if remaining > 0.5 { 0.1 } else { remaining };
             let hit = &mut self.pending_hit;
-            self.hostile_shots
-                .retain_mut(|shot| shot.advance_with_cover(dt, player_position, hit, scenery));
-
-// ********************* START OF PARALLEL THREADING FOR ENEMIES *********************************
+            let mut expired = Vec::new();
+            self.hostile_shots.retain_mut(|shot| {
+                let keep = shot.advance_with_cover(dt, player_position, hit, scenery);
+                if !keep {
+                    expired.push(shot.position);
+                }
+                keep
+            });
+            // Keep effects bounded, even when processing a long simulation step.
+            for p in expired {
+                if self.poofs.len() >= 160 {
+                    self.poofs.remove(0);
+                }
+                self.poofs.push((p, 0.34));
+            }
+            // Parallel enemy updates retain per-enemy hit and projectile buffers.
             #[cfg(not(target_arch = "wasm32"))]
-            let start = Instant::now();
-
-            // create a closure for updating enemy
-            let update_enemy = |enemy: &mut  Box<dyn Enemy>| {
-
-                // create temp variable for hit and shot
-                // hit and shot should not be updated in parallel, so instead
-                // they will be updated sequentually after enemy_updates happens in parallel.
-                let mut hit_temp = None;
-                let mut shot_temp: Vec<HostileShot> = Vec::new();
-
-                enemy.combat_step(player_position, dt, scenery, &mut shot_temp, &mut hit_temp);
-                (hit_temp, shot_temp)
+            let start = std::time::Instant::now();
+            let update_enemy = |enemy: &mut Box<dyn Enemy>| {
+                let mut local_hit = None;
+                let mut local_shots = Vec::new();
+                enemy.combat_step(player_position, dt, scenery, &mut local_shots, &mut local_hit);
+                (local_hit, local_shots)
             };
-
-            // iterate over the active enemies and update them with combat_step
-            // return a tuple of the shot and hit temp variable
             #[cfg(not(target_arch = "wasm32"))]
-            let hit_and_shot: Vec<( Option<EnemyHit>, Vec<HostileShot>)> = 
-                self.active.par_iter_mut().map(update_enemy).collect();
-
+            let results: Vec<_> = self.active.par_iter_mut().map(update_enemy).collect();
             #[cfg(target_arch = "wasm32")]
-            let hit_and_shot: Vec<( Option<EnemyHit>, Vec<HostileShot>)> = 
-                self.active.iter_mut().map(update_enemy).collect();
-
-            // Iterate over the hit_and_shot vector and update hostile_shots and enemy_hit
-            for (hit_temp, shot_temp) in hit_and_shot {
-                for projectile in shot_temp {
+            let results: Vec<_> = self.active.iter_mut().map(update_enemy).collect();
+            for (local_hit, local_shots) in results {
+                for shot in local_shots {
                     if self.hostile_shots.len() < MAX_SHOTS {
-                        self.hostile_shots.push(projectile);
+                        self.hostile_shots.push(shot);
                     }
                 }
-                if let Some(enemy_hit) = hit_temp {
+                if let Some(enemy_hit) = local_hit {
                     record_hit(hit, enemy_hit);
                 }
             }
-            
             #[cfg(not(target_arch = "wasm32"))]
-            {
-                let elapsed = start.elapsed();
-                println!(
-                    "Enemies: {} | Update time: {:?}",
-                    self.active.len(),
-                    elapsed
-                );
+            if std::env::var_os("PALOUSE_PROFILE_ENEMIES").is_some() {
+                println!("Enemies: {} | Update time: {:?}", self.active.len(), start.elapsed());
             }
-            
-// ********************* END OF PARALLEL THREADING FOR ENEMIES *********************************
             remaining -= dt;
         }
     }
@@ -896,7 +1205,7 @@ impl EnemyField {
     fn spawn(&mut self, arena_size: Vec2) {
         let n = self.spawn_count;
         let kind = if let Some(s) = self.stage {
-            s.regular(wave_number(self.elapsed), n)
+            s.regular(self.wave(), n)
         } else {
             regular_kind(self.elapsed, n)
         };
@@ -925,13 +1234,38 @@ impl EnemyField {
             health,
             speed * if self.stage.is_some() { 1.15 } else { 1.0 },
         );
+        if self.stage.is_some() {
+            enemy
+                .brain
+                .palouse_role(macroquad::rand::gen_range(0, 100) < 35);
+            if kind == EnemyKind::ScooterRider {
+                enemy.speed = 185.0;
+            }
+        }
         enemy.identity = n + 1;
         enemy.spawn_wave = self.wave();
         self.active.push(Box::new(enemy));
         self.spawn_count += 1;
     }
 
+    // PALOUSE_CUMULATIVE_V013: scheduled boss encounters are serialized, including overdue ones.
     fn spawn_boss(&mut self, arena_size: Vec2, minute: u32) {
+        if self.palouse_requested_bosses.contains(&minute) {
+            return;
+        }
+        self.palouse_requested_bosses.push(minute);
+        self.palouse_pending_bosses.push_back((arena_size, minute));
+        self.palouse_release_next_boss();
+    }
+    fn palouse_release_next_boss(&mut self) {
+        if self.bosses_alive() != 0 {
+            return;
+        }
+        if let Some((arena, ordinal)) = self.palouse_pending_bosses.pop_front() {
+            self.spawn_boss_now(arena, ordinal);
+        }
+    }
+    fn spawn_boss_now(&mut self, arena_size: Vec2, minute: u32) {
         let (fallback, position) = match minute {
             3 => (EnemyKind::MooseBoss, vec2(-40.0, arena_size.y * 0.5)),
             6 => (
@@ -960,6 +1294,9 @@ impl EnemyField {
             health,
             speed * if self.stage.is_some() { 1.15 } else { 1.0 },
         );
+        if self.stage.is_some() {
+            enemy.brain.palouse_role(false);
+        }
         enemy.identity = usize::MAX - minute as usize;
         enemy.spawn_wave = self.wave();
         self.active.push(Box::new(enemy));
@@ -1221,15 +1558,20 @@ mod tests {
         field.update(1.0, size, center);
         assert_eq!(field.bosses_alive(), 1);
         field.update(180.0, size, center);
-        assert_eq!(field.bosses_alive(), 2);
+        assert_eq!(field.bosses_alive(), 1);
+        assert_eq!(field.palouse_pending_bosses.len(), 1);
         field.update(240.0, size, center);
-        assert_eq!(field.bosses_alive(), 3);
-        field.update(1.0, size, center);
-        assert_eq!(field.bosses_alive(), 3);
-        assert!(!field.victory_ready());
-        field.damage_area(center, 2000.0, u16::MAX);
+        assert_eq!(field.bosses_alive(), 1);
+        assert_eq!(field.palouse_pending_bosses.len(), 2);
+        for expected in [1, 0] {
+            field.damage_area(center, 100000.0, u16::MAX);
+            assert!(!field.victory_ready());
+            field.update(0.0, size, center);
+            assert_eq!(field.bosses_alive(), 1);
+            assert_eq!(field.palouse_pending_bosses.len(), expected);
+        }
+        field.damage_area(center, 100000.0, u16::MAX);
         assert!(field.victory_ready());
-        field.update(60.0, size, center);
         assert_eq!(field.bosses_alive(), 0);
     }
 
@@ -1350,5 +1692,173 @@ mod wave_counter_regression {
         f.damage_area(vec2(100.0, 100.0), 1.0, 100);
         assert_eq!(f.current_wave_alive(), 0);
         assert_eq!(f.active.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod palouse_sequential_boss_tests {
+    use super::*;
+    #[test]
+    fn queued_bosses_are_ordered_and_never_overlap() {
+        let mut f = EnemyField::default();
+        let size = vec2(800.0, 600.0);
+        f.spawn_boss(size, 3);
+        f.spawn_boss(size, 6);
+        f.spawn_boss(size, 10);
+        f.spawn_boss(size, 6);
+        assert_eq!(f.bosses_alive(), 1);
+        assert_eq!(f.palouse_pending_bosses.len(), 2);
+        for expected in [1, 0] {
+            f.damage_area(size * 0.5, 100000.0, u16::MAX);
+            assert!(!f.victory_ready());
+            f.palouse_release_next_boss();
+            assert_eq!(f.bosses_alive(), 1);
+            assert_eq!(f.palouse_pending_bosses.len(), expected);
+        }
+        f.damage_area(size * 0.5, 100000.0, u16::MAX);
+        f.palouse_release_next_boss();
+        assert_eq!(f.bosses_alive(), 0);
+        assert!(EnemyField::default().palouse_requested_bosses.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod duration_regression_v018 {
+    use super::*;
+    #[test]
+    fn all_durations_stop_spawning_and_queue_only_one_boss() {
+        for minutes in [5, 10, 15] {
+            let mut f = EnemyField::default();
+            let size = vec2(800., 600.);
+            let center = size * 0.5;
+            f.set_run_minutes(minutes);
+            f.update(minutes as f32 * 60., size, center);
+            assert_eq!(f.bosses_alive(), 1);
+            assert_eq!(f.pending_bosses(), 2);
+            assert_eq!(f.elapsed(), minutes as f32 * 60.);
+            f.damage_area(center, 100000., u16::MAX);
+            assert!(!f.victory_ready());
+            f.update(1., size, center);
+            assert_eq!(f.active().len(), 1);
+            f.damage_area(center, 100000., u16::MAX);
+            f.update(0., size, center);
+            assert_eq!(f.bosses_alive(), 1);
+            f.damage_area(center, 100000., u16::MAX);
+            assert!(f.victory_ready());
+            f.update(30., size, center);
+            assert!(f.active().is_empty());
+        }
+    }
+}
+
+#[cfg(test)]
+mod palouse_v021_status_tests {
+    use super::*;
+    #[test]
+    fn frost_slow_measurably_reduces_enemy_displacement_and_expires() {
+        let mut regular = WaveEnemy::new(EnemyKind::Squirrel, Vec2::ZERO, 100, 80.);
+        let mut chilled = WaveEnemy::new(EnemyKind::Squirrel, Vec2::ZERO, 100, 80.);
+        let target = vec2(1200., 0.);
+        let mut shots = Vec::new();
+        let mut hit = None;
+        chilled.palouse_slow(0.35, 1.0);
+        regular.combat_step(target, 0.5, &[], &mut shots, &mut hit);
+        chilled.combat_step(target, 0.5, &[], &mut shots, &mut hit);
+        assert!(chilled.position().x < regular.position().x * 0.40);
+        chilled.combat_step(target, 0.5, &[], &mut shots, &mut hit);
+        assert!(!chilled.palouse_slowed());
+        let before = chilled.position().x;
+        chilled.combat_step(target, 0.5, &[], &mut shots, &mut hit);
+        assert!((chilled.position().x - before - 40.).abs() < 0.01);
+    }
+    #[test]
+    fn frost_field_refreshes_slow_and_bosses_resist() {
+        let mut field = EnemyField::default();
+        field.active.push(Box::new(WaveEnemy::new(
+            EnemyKind::Squirrel,
+            vec2(40., 0.),
+            100,
+            80.,
+        )));
+        field.active.push(Box::new(WaveEnemy::new(
+            EnemyKind::HuskyBoss,
+            vec2(60., 0.),
+            600,
+            100.,
+        )));
+        field.active.push(Box::new(WaveEnemy::new(
+            EnemyKind::Squirrel,
+            vec2(700., 0.),
+            100,
+            80.,
+        )));
+        field.palouse_slow_area(Vec2::ZERO, 220., 0.35, 1.5);
+        assert!(field.active[0].palouse_slowed() && field.active[1].palouse_slowed());
+        assert!(!field.active[2].palouse_slowed());
+        let boss = vec2(60., 0.);
+        let before = field.active[1].position();
+        field.advance_all(vec2(1600., 0.), 0.2, &[]);
+        assert!((field.active[1].position().distance(before) - 9.6).abs() < 0.15);
+        assert!(field.active[0].position().x < 46.0);
+        assert!(boss.x == 60.);
+    }
+}
+
+#[cfg(test)]
+mod palouse_v024_rewards_tests {
+    use super::*;
+    #[test]
+    fn marked_enemy_drops_health_only_on_death() {
+        let mut f = EnemyField::default();
+        f.stage = Some(super::super::stage::Stage::Fields);
+        for i in 1..=3 {
+            let mut e = WaveEnemy::new(EnemyKind::Squirrel, vec2(i as f32 * 100., 0.), 100, 80.);
+            e.identity = i;
+            f.active.push(Box::new(e));
+        }
+        f.mark_healing_enemies(0.);
+        assert_eq!(f.healing_ids.len(), 2);
+        let id = f.healing_ids[0];
+        assert_eq!(f.companion_strike(id, 1), 0);
+        assert!(f.take_healing_drops().is_empty());
+        assert_eq!(f.companion_strike(id, u16::MAX), 1);
+        assert_eq!(f.take_healing_drops().len(), 1);
+        assert!(!f.healing_enemy(id));
+    }
+    #[test]
+    fn global_magnet_reaches_distant_gems() {
+        let mut f = EnemyField::default();
+        f.experience_gems
+            .push(ExperienceGem::new(vec2(2000., 0.), 5));
+        f.global_magnet = true;
+        f.age_experience(100.);
+        f.attract_experience(Vec2::ZERO, 2.);
+        assert_eq!(f.collect_experience(Vec2::ZERO, 13.), 5);
+        assert!(!f.magnet_pending());
+    }
+}
+
+#[cfg(test)]
+mod palouse_v024_boss_frost_tests {
+    use super::*;
+    #[test]
+    fn frost_reduces_pursuit_for_every_boss() {
+        for stage in [
+            super::super::stage::Stage::Campus,
+            super::super::stage::Stage::Downtown,
+            super::super::stage::Stage::Fields,
+        ] {
+            for minute in [3, 6, 10] {
+                let k = stage.boss(minute).unwrap();
+                let mut normal = WaveEnemy::new(k, Vec2::ZERO, 1000, 100.);
+                let mut chilled = WaveEnemy::new(k, Vec2::ZERO, 1000, 100.);
+                let mut shots = Vec::new();
+                let mut hit = None;
+                chilled.palouse_slow(0.30, 1.5);
+                normal.combat_step(vec2(2000., 0.), 0.25, &[], &mut shots, &mut hit);
+                chilled.combat_step(vec2(2000., 0.), 0.25, &[], &mut shots, &mut hit);
+                assert!(chilled.position().x < normal.position().x * 0.55, "{:?}", k);
+            }
+        }
     }
 }
