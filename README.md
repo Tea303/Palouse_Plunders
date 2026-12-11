@@ -1,37 +1,66 @@
 # Palouse Plunders
 
-A Rust and Macroquad top-down survival game inspired by the Palouse.
+CptS 355 — Washington State University. A top-down survival game written in Rust using Macroquad. Explore three Pullman-inspired maps, survive waves, defeat bosses, collect experience and upgrade your loadout.
 
-Run from the project root with:
+## Download and play
+
+[GitHub releases](https://github.com/travoloney/Palouse_Plunders/releases). For v0.2.6, extract the entire Windows ZIP, then launch `Palouse_Plunders.exe` or run the included `Install-Palouse-Plunders.cmd` to create a version-specific desktop shortcut and install under LocalAppData. Keep the audio assets next to the executable. The package is unsigned.
+
+## Build from source
+
+Install Rust/Cargo and the Windows C++ build tools if using the MSVC toolchain. Run from the repository root:
 
 ```sh
-cargo run
+git clone https://github.com/travoloney/Palouse_Plunders.git
+cd Palouse_Plunders
+cargo run --release --locked
+cargo test --release --locked
 ```
 
-- Main menu: **Enter** starts a run; **Esc** exits.
-- Playing: **WASD** or **arrow keys** move; **Esc** pauses. The survival timer advances during play.
-- Paused: **Esc** resumes; **Enter** returns to the main menu. Starting again resets the timer.
+## Controls
 
-`src/main.rs` reads input and runs the frame loop. `src/game/` owns the
-screen state and survival timer. `src/ui.rs` draws the current screen.
-Run the game-state and enemy tests with `cargo test`.
+| Input | Action |
+| --- | --- |
+| 1 / 2 / 3 or menu cards | Fields / WSU Campus / Downtown |
+| 4 / 5 / 6 or duration cards | 5 / 10 / 15 minutes |
+| F / B or companion cards | Select Fox / Butch; other companions via menu |
+| Enter or Start | Start run |
+| WASD or arrow keys | Move |
+| Hold left mouse | Manual aim; automatic aim otherwise |
+| Escape | Pause / resume; return to menu on game over or victory |
+| Enter while paused | Return to menu |
+| 1 / 2 / 3 / R in upgrade screen | Damage / attack speed / movement / regeneration |
+| 4–0, Q, E, Z, X, C, V, T, Y, U or click | Ability selection |
+| Enter or Skip in upgrade screen | Skip a pending choice |
+| M | Toggle background music |
+| C or Continue at eligible victory | Extend the run five minutes |
 
-## Enemy demo
+## Features
 
-Press **Enter** and watch for orange crawlers and faster pink jackrabbits.
-Enemies spawn outside alternating screen edges and chase the blue player marker. Spawns start one second apart. After every 10 enemies spawned, the
-interval drops to 0.75 seconds, then 0.5, then 0.25. Pausing freezes the spawner,
-and starting a new run resets the pace. At most 120 enemies can be active.
+- Three stages with procedural artwork, themed enemy rosters and map collision.
+- Selectable run durations, waves, ordered bosses and different attack patterns.
+- Automatic and manual aiming, ranged and melee abilities, frost and other status effects.
+- Experience gems, level-ups, weapon slots, companions, medkits, regeneration and damage feedback.
+- Camera tracking, animated effects and game-state menus.
+- Background music, player/enemy damage sounds, XP sounds and level-up audio.
+- Native Rayon parallel enemy updates with ordered result aggregation; sequential WebAssembly fallback.
 
-`src/game/enemy.rs` defines the two enemy types and their spawn and movement
-logic. The game owns them as `Box<dyn Enemy>` values and calls their behavior
-through the shared trait. Enemies follow the moving player, and automatic
-shots fire from the player’s current position.
+This release integrates PR #83 (v0.2.5 gameplay with team audio and parallel processing). Player dash remains on the separate `player-dash` branch. The incomplete v0.2.7 geographic redesign is not included. Graphics are primarily drawn in code; map and sprite asset placeholders are intentional.
 
-The starter weapon automatically fires at the nearest enemy within 320 pixels.
-It can fire once every quarter second. A hit subtracts the damage stored on the
-projectile, which comes from the weapon when it fires. The starter weapon deals
-one damage per shot. Shots disappear after hitting an enemy,
-leaving the arena, or traveling for two seconds. A damaged enemy shows a health bar. Crawlers take
-three hits and jackrabbits take two. When an enemy runs out of health, it
-disappears and the **Defeated** counter increases.
+## Browser build
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo build --release --locked --target wasm32-unknown-unknown
+```
+
+The committed browser artifact is `docs/Palouse_Plunders.wasm`. Serve the `docs` directory over HTTP, for example `python -m http.server 8000 --directory docs`, then open http://localhost:8000. Do not open the HTML directly from disk. GitHub Pages, if enabled by the repository owner, can serve the same directory. Click the page to allow audio playback. Browser runtime behavior must be checked separately from successful compilation.
+
+## Documentation
+
+- [Project layout](docs/project-layout.md)
+- [Programming paradigms](docs/programming-paradigms.md)
+- [Enemy processing benchmark](docs/enemy-processing-benchmark.md)
+- [Sequential versus parallel comparison](docs/sequential-vs-parallel.md)
+- [Contributors](https://github.com/travoloney/Palouse_Plunders/graphs/contributors)
+- [Issue tracker](https://github.com/travoloney/Palouse_Plunders/issues)
