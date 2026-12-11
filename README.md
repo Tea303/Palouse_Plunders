@@ -36,4 +36,9 @@ leaving the arena, or traveling for two seconds. A damaged enemy shows a health 
 three hits and jackrabbits take two. When an enemy runs out of health, it
 disappears and the **Defeated** counter increases.
 
+
+## Web-site Demo
+
+# Audio/Dash impl Version (Yuta's Branch)
 https://tea303.github.io/Palouse_Plunders/
+Planned to merge this into Michael's version with substantial upgrades
