@@ -35,3 +35,5 @@ one damage per shot. Shots disappear after hitting an enemy,
 leaving the arena, or traveling for two seconds. A damaged enemy shows a health bar. Crawlers take
 three hits and jackrabbits take two. When an enemy runs out of health, it
 disappears and the **Defeated** counter increases.
+
+https://tea303.github.io/Palouse_Plunders/
