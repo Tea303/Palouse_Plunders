@@ -7,6 +7,7 @@ use macroquad::prelude::*;
 #[macroquad::main("Palouse Plunders")]
 async fn main() {
     next_frame().await;
+    #[cfg(target_os = "windows")]
     ui::load_palouse_fonts().await;
     let mut game = Game::default();
     game.select_companion(game::CompanionKind::Fox);

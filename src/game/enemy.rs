@@ -1862,3 +1862,7 @@ mod palouse_v024_boss_frost_tests {
         }
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "enemy_benchmark.rs"]
+mod enemy_benchmark;
