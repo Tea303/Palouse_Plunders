@@ -66,8 +66,16 @@ impl Player {
         );
     }
 
+    pub(super) fn heal(&mut self, amount: u16) -> u16 {
+        if self.health == 0 {
+            return 0;
+        }
+        let before = self.health;
+        self.health = self.health.saturating_add(amount).min(Self::MAX_HEALTH);
+        self.health - before
+    }
     pub(super) fn upgrade_speed(&mut self) {
-        self.speed = (self.speed * 1.1).min(1000.0);
+        self.speed = (self.speed * 1.1).min(320.0);
     }
 
     #[cfg(test)]
@@ -84,7 +92,8 @@ impl Player {
     ) {
         let slowed = seconds.max(0.0).min(self.slow_left);
         self.slow_left = (self.slow_left - seconds.max(0.0)).max(0.0);
-        let step = direction.normalize_or_zero() * self.speed * (seconds - slowed * 0.35);
+        let step =
+            direction.normalize_or_zero() * self.speed.min(320.0) * (seconds - slowed * 0.35);
         let inset = (arena * 0.5).min(Vec2::splat(super::PLAYER_RADIUS));
         let target = (self.position + step).clamp(inset, arena - inset);
         self.position = if scenery.is_empty() {
@@ -167,5 +176,18 @@ mod tests {
         assert_eq!(player.health(), 0);
         player.update_contact(true, 1.0);
         assert_eq!(player.health(), 0);
+    }
+}
+
+#[cfg(test)]
+mod palouse_speed_cap_v014_tests {
+    use super::*;
+    #[test]
+    fn player_speed_never_exceeds_320_from_upgrades() {
+        let mut p = Player::default();
+        for _ in 0..100 {
+            p.upgrade_speed();
+        }
+        assert_eq!(p.speed, 320.0);
     }
 }
